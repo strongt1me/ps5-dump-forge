@@ -1,0 +1,31 @@
+diff --git a/ps5upload-fpkg/src/ps4_pkg_write.rs b/ps5upload-fpkg/src/ps4_pkg_write.rs
+index 46f0713..c1b99c6 100644
+--- a/ps5upload-fpkg/src/ps4_pkg_write.rs
++++ b/ps5upload-fpkg/src/ps4_pkg_write.rs
+@@ -1668,8 +1668,7 @@ fn game_sfo(tree: &mut dyn SourceTree) -> Result<(String, Sfo)> {
+         "gp" => {
+             return format_err(
+                 "this is a PS4 update (CATEGORY gp), and only a game can be made into a PS4 \
+-                 package here: choose the game too, so the update is merged into it, and package \
+-                 that",
++                 package here: choose the game itself (its folder or image)",
+             )
+         }
+         "ac" => {
+@@ -2008,6 +2007,16 @@ pub fn write(
+         if parts.len() > 1 && parts[0].eq_ignore_ascii_case("sce_sys") {
+             parts[0] = "sce_sys".into();
+         }
++        // A trophy file as the console looks for it, whatever case the dump gave it: the check
++        // (`is_trophy_file`) takes any case, and an entry is only made for
++        // `sce_sys/trophy/trophyNN.trp` spelt in lower case.
++        if parts.len() == 3 && parts[0] == "sce_sys" {
++            let low = format!("sce_sys/{}/{}", parts[1], parts[2]).to_ascii_lowercase();
++            if crate::ps4_merge::is_trophy_file(&low) {
++                parts[1] = parts[1].to_ascii_lowercase();
++                parts[2] = parts[2].to_ascii_lowercase();
++            }
++        }
+         parts
+     };
+     for (path, size) in &listed {

@@ -361,6 +361,77 @@ mod tests {
     }
 
     #[test]
+    fn a_trophy_file_in_upper_case_still_becomes_the_trophy_entry() {
+        let mut trp = b"\xDC\xA2\x4D\x00".to_vec();
+        trp.resize(4096, 7);
+        let game = folder(
+            "trophycase",
+            &[
+                ("eboot.bin", vec![1; 4096]),
+                (
+                    "sce_sys/param.sfo",
+                    sfo(&[
+                        ("CATEGORY", "gd"),
+                        ("CONTENT_ID", "EP0000-CUSA00000_00-AAAAAAAAAAAAAAAA"),
+                        ("TITLE", "Test"),
+                        ("TITLE_ID", "CUSA00000"),
+                    ]),
+                ),
+                ("sce_sys/TROPHY/TROPHY00.TRP", trp),
+            ],
+        );
+        let out_path = game.with_extension("pkg");
+        let mut out = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&out_path)
+            .unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let written = ps4_pkg_write::write(
+            &mut FolderSource::open(&game).unwrap(),
+            &mut out,
+            &Options::default(),
+            &mut |_, _, _| {},
+            &cancel,
+        )
+        .unwrap();
+        drop(out);
+        assert!(
+            written
+                .files
+                .iter()
+                .any(|f| f.path == "sce_sys/trophy/trophy00.trp"),
+            "{:?}",
+            written.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
+        ps4_pkg_write::read_back(&out_path, &written, &mut |_, _| {}, &cancel).unwrap();
+        let cnt = ps5upload_fpkg::cnt::Cnt::from_bytes(std::fs::read(&out_path).unwrap()).unwrap();
+        assert!(cnt.entry(0x1400).is_some(), "no trophy entry");
+        let _ = std::fs::remove_dir_all(&game);
+        let _ = std::fs::remove_file(&out_path);
+    }
+
+    #[test]
+    fn an_update_is_refused_without_offering_a_merge() {
+        let update = folder(
+            "update",
+            &[(
+                "sce_sys/param.sfo",
+                sfo(&[
+                    ("CATEGORY", "gp"),
+                    ("CONTENT_ID", "EP0000-CUSA00000_00-AAAAAAAAAAAAAAAA"),
+                ]),
+            )],
+        );
+        let why = ps4_pkg_write::refusal(&mut FolderSource::open(&update).unwrap()).unwrap();
+        assert!(why.contains("CATEGORY gp"), "{why}");
+        assert!(!why.contains("merge"), "{why}");
+        let _ = std::fs::remove_dir_all(update);
+    }
+
+    #[test]
     fn the_ps5_builders_options_are_refused() {
         let mut req: ConvertRequest = serde_json::from_value(serde_json::json!({
             "source": "/data/game", "format": "pkg", "output": "/data/game.pkg"
