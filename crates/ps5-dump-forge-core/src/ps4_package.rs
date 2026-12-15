@@ -105,7 +105,8 @@ pub(crate) fn run(
     ctx.progress("preflight", 0, 1);
     let mut findings = option_findings(req);
     if crate::remote::is_remote(&req.output) {
-        findings.push("a PS4 package is written on this console only, not on another device".into());
+        findings
+            .push("a PS4 package is written on this console only, not on another device".into());
     }
     if let Some(why) = ps4_pkg_write::refusal(tree.as_mut()) {
         findings.push(why);
@@ -196,8 +197,16 @@ pub(crate) fn run(
         "package: content id {}, {} bytes, licence {}, keystone {}",
         written.content_id,
         written.size,
-        if written.made_licence { "made (debug)" } else { "kept" },
-        if written.made_keystone { "made" } else { "kept" },
+        if written.made_licence {
+            "made (debug)"
+        } else {
+            "kept"
+        },
+        if written.made_keystone {
+            "made"
+        } else {
+            "kept"
+        },
     ));
 
     ctx.expect_rest(written.size);
@@ -319,14 +328,20 @@ mod tests {
                     ]),
                 ),
                 // An image of ours carries a param.json beside it: still PS4.
-                ("sce_sys/param.json", b"{\"titleId\":\"CUSA00000\"}".to_vec()),
+                (
+                    "sce_sys/param.json",
+                    b"{\"titleId\":\"CUSA00000\"}".to_vec(),
+                ),
             ],
         );
         let ps5 = folder(
             "ps5",
             &[
                 ("eboot.bin", vec![0; 16]),
-                ("sce_sys/param.json", b"{\"titleId\":\"PPSA00000\"}".to_vec()),
+                (
+                    "sce_sys/param.json",
+                    b"{\"titleId\":\"PPSA00000\"}".to_vec(),
+                ),
             ],
         );
         let odd = folder(
@@ -341,7 +356,10 @@ mod tests {
             "stale",
             &[
                 ("eboot.bin", vec![0; 16]),
-                ("sce_sys/param.json", b"{\"titleId\":\"PPSA00000\"}".to_vec()),
+                (
+                    "sce_sys/param.json",
+                    b"{\"titleId\":\"PPSA00000\"}".to_vec(),
+                ),
                 (
                     "sce_sys/param.sfo",
                     sfo(&[
