@@ -22,6 +22,7 @@ It also transfers files and converts on the fly between devices on every platfor
 - **Edit** a dump or image: browse its files, rename, delete, add or replace files and folders, then apply the changes in place or by rebuilding the image; extract files and folders from any source. The game card shows the cover, title, required firmware, backport firmware (`fakelib/`), embedded DLC and `param.json`; leftover `.part` files from interrupted jobs are listed under it when there are any.
 - **Connect, transfers and on-the-fly conversion**: another Forge or a NAS (SMB, FTP, NFS), found by **Autodiscovery**, is a source and an output. Convert straight between devices or copy files; nothing is staged on this device.
 - **Additional content**: a DLC or an update (no `eboot.bin`, a valid `param.json`) is labelled everywhere, editable, and packs into a debug FPKG.
+- **PS4 games to a PS4 package**: a PS4 game folder or image (its `sce_sys/param.sfo` names a `CUSA` title) converted to `pkg` becomes a stored PS4 package with the game's trophies (`trophy/trophyNN.trp`, entries 0x1400 on), built by ps5upload's PS4 writer. The console registers a PS4 game's trophies only from a package: a folder or an image says "Trophy registration failed" (0x80551618) at every start. Kraken Mount fake-installs such a package; tried on a PS5 Slim (FW 12.00), the trophies registered.
 - **Fast**: (and furious).
 
 ## Transfers and on-the-fly conversion
@@ -147,6 +148,7 @@ Every desktop archive also has `ps5-dump-forge` (`ps5-dump-forge.exe` on Windows
 ./ps5-dump-forge convert ~/Games/PPSA01234 --to ffpfsc --inner ffpkg   # inner: ffpkg (default) | exfat | ffpfs
 ./ps5-dump-forge convert ~/Games/PPSA01234 --to ffpfsc --level 6        # zlib level 0 (store) .. 9 (smallest), default 6
 ./ps5-dump-forge convert ~/Games/PPSA01234 --to pkg --kraken fast       # fast (default) | balanced | smallest | stored
+./ps5-dump-forge convert ~/Games/CUSA01234 --to pkg                     # a PS4 game: a stored PS4 package with its trophies
 ./ps5-dump-forge convert ~/Games/PPSA01234 --to exfat --full-verify     # check every byte, not a sample
 ./ps5-dump-forge convert Game.part1.rar --to ffpkg --password-stdin     # archive source; password from stdin
 ```

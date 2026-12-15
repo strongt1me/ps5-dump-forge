@@ -932,6 +932,15 @@ pub(crate) fn build(
             .map_err(|e| preflight_failed(vec![format!("{e:#}")]))?,
     };
     ctx.log(format!("source: {}", source.describe()));
+    // A PS4 game into a `.pkg`: the PS4 writer, not the PS5 builder (its trophies need a package).
+    let mut source = source;
+    if req.format == Format::Pkg
+        && !rebuild
+        && dlc.is_none()
+        && crate::ps4_package::is_ps4(source.as_mut())
+    {
+        return crate::ps4_package::run(req, ctx, source, &stamp);
+    }
     // The job's one timestamp (whole seconds) for what it generates.
     let mtime = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

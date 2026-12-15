@@ -653,6 +653,11 @@ fn from_json(bytes: &[u8]) -> Option<(String, Option<String>)> {
     ))
 }
 
+/// The content id a `param.sfo` names (for [`crate::ps4_package::is_ps4`]).
+pub(crate) fn sfo_content_id(bytes: &[u8]) -> Option<String> {
+    from_sfo(bytes).map(|(id, _, _)| id)
+}
+
 /// (content id, title, category) from a `param.sfo` (PSF: header, key table, data table).
 fn from_sfo(bytes: &[u8]) -> Option<(String, Option<String>, Option<String>)> {
     let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));

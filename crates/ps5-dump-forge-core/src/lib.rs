@@ -46,6 +46,7 @@ mod package;
 mod portable;
 mod prefetch;
 mod preflight;
+mod ps4_package;
 pub mod remote;
 mod scan;
 mod sdk;
