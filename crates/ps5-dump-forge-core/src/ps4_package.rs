@@ -30,9 +30,22 @@ pub(crate) const CONSOLE: &str = "console: a PS4 fake package; fake-installed (K
 
 const MIB: u64 = 1024 * 1024;
 
-/// Whether `tree` is a PS4 title: its `sce_sys/param.sfo` names a `CUSA` content id. A PS4
-/// image of ours may carry a `param.json` too, so its presence decides nothing.
+/// Whether `tree` is a PS4 title. A `sce_sys/param.json` with a title id decides: a PS4 image of
+/// ours carries one naming the `CUSA` id, and a PS5 game keeps a generated `param.sfo` whose
+/// content id may be stale, so that file must not turn a PS5 game into a PS4 package. Without
+/// a usable `param.json`, its `sce_sys/param.sfo` names a `CUSA` content id.
 pub(crate) fn is_ps4(tree: &mut dyn SourceTree) -> bool {
+    let json = tree
+        .files()
+        .iter()
+        .find(|f| f.path.eq_ignore_ascii_case("sce_sys/param.json"))
+        .map(|f| f.path.clone());
+    if let Some(path) = json
+        && let Ok(bytes) = source::read_small(tree, &path, source::MAX_PARAM_BYTES)
+        && let Some(id) = preflight::parse_param(&bytes).title_id
+    {
+        return id.starts_with("CUSA");
+    }
     let Some(path) = tree
         .files()
         .iter()
@@ -116,6 +129,9 @@ pub(crate) fn run(
         .iter()
         .fold(0u64, |sum, f| sum.saturating_add(f.size));
     let out = preflight::output_path(&req.output)?;
+    // As the PS5 builder: an output that exists, a wrong extension, one inside the source or in
+    // an installed game is refused before any byte is written.
+    findings.extend(preflight::output(&req.source, &out, req.format));
     let dir = out.parent().expect("output_path gives a parent");
     // Stored: the game's bytes, the image's metadata and the container; 2% and 64 MiB cover them.
     let size = file_bytes
@@ -320,10 +336,26 @@ mod tests {
                 sfo(&[("CONTENT_ID", "EP0000-PPSA00000_00-AAAAAAAAAAAAAAAA")]),
             )],
         );
+        // A PS5 game whose generated param.sfo still names a PS4 content id: its param.json decides.
+        let stale = folder(
+            "stale",
+            &[
+                ("eboot.bin", vec![0; 16]),
+                ("sce_sys/param.json", b"{\"titleId\":\"PPSA00000\"}".to_vec()),
+                (
+                    "sce_sys/param.sfo",
+                    sfo(&[
+                        ("CATEGORY", "gd"),
+                        ("CONTENT_ID", "EP0000-CUSA00000_00-AAAAAAAAAAAAAAAA"),
+                    ]),
+                ),
+            ],
+        );
         assert!(is_ps4(&mut FolderSource::open(&ps4).unwrap()));
         assert!(!is_ps4(&mut FolderSource::open(&ps5).unwrap()));
         assert!(!is_ps4(&mut FolderSource::open(&odd).unwrap()));
-        for d in [ps4, ps5, odd] {
+        assert!(!is_ps4(&mut FolderSource::open(&stale).unwrap()));
+        for d in [ps4, ps5, odd, stale] {
             let _ = std::fs::remove_dir_all(d);
         }
     }
