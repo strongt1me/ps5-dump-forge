@@ -1,6 +1,6 @@
-# ampr-emu-ng v0.5.1 (release binary and source)
+# ampr-emu-ng v0.5.4 (release binary and source)
 
-The unmodified v0.5.1 release of ampr-emu-ng, the AMPR emulation runtime (a Rust hard fork of ampr_emu)
+The unmodified v0.5.4 release of ampr-emu-ng, the AMPR emulation runtime (a Rust hard fork of ampr_emu)
 that reads zstd packs (`ampr_zstd.index` + `ampr_zstd-NNN.pak`, format in `docs/zstd.md`) and LZ4 packs
 (`AMPRPAK4`), plus the tag's source archive. It serves fully packed games of either format (everything but
 executables, `sce_sys`, `sce_module`, `fakelib` and `.ini` files: the "pack everything except system files" strategy).
@@ -9,24 +9,30 @@ Forge bundles this one build only; older builds are recognized by their pinned S
 | | |
 |---|---|
 | Upstream | https://github.com/quer3q/ampr-emu-ng |
-| Release | https://github.com/quer3q/ampr-emu-ng/releases/tag/v0.5.1 (tagged 2026-11-23) |
-| Tag | `v0.5.1` (commit `e1789c11bf36c2f4e9b67c5452935c1816674a2c`) |
+| Release | https://github.com/quer3q/ampr-emu-ng/releases/tag/v0.5.4 (published 2026-12-17) |
+| Tag | `v0.5.4` (commit `3c06e1d462c067ca23fcb087417cfd33ded32a33`) |
 | Local changes | none: the binary is the release asset byte for byte |
 
 | File here | Upstream asset | Bytes | SHA-256 |
 |---|---|---:|---|
-| `libSceAmpr.sprx` | `libSceAmpr.sprx` (release build) | 706976 | `7ca61afc444f0b44d2f005506dde16cb43e74dae4b1e045323b291b8db1c3d5d` |
-| `SHA256SUMS` | `SHA256SUMS` | 170 | `8d987705fa876a3f2ec9d5ebdc5d2d822a42997dad5c5a4e6508778d9ea6f797` |
-| `VERSION` | `VERSION` (`v0.5.1`, no newline) | 6 | `422b56331f7827e0f68e37702308220f3b6879a2acfff605a6e00bbdd475d271` |
-| `ampr-emu-ng-0.5.1-src.tar.gz` | `git archive --prefix=ampr-emu-ng-0.5.1/ v0.5.1`, gzip | 685475 | `cba0c355f2d66bb902e5f88ae8dccdd2955778f89482037cf347739e69e25f2b` |
+| `libSceAmpr.sprx` | `libSceAmpr.sprx` (release build) | 708272 | `61ad78cf0bcb8baa5f64d356139b501e696818dcf58dcd64828d0b1b2c753e15` |
+| `SHA256SUMS` | `SHA256SUMS` | 170 | `a1a832567e23d7e99fad06da8b3340b4cd2e3c1dd6e270e26b1fe56fcc0cade4` |
+| `VERSION` | `VERSION` (`v0.5.4`, no newline) | 6 | `455c4ec91ff500969a549c5a4dff08b691bd429ace5d73b51282b926458b9f28` |
+| `ampr-emu-ng-0.5.4-src.tar.gz` | `git archive --prefix=ampr-emu-ng-0.5.4/ v0.5.4`, `gzip -n -9` | 691515 | `b195d529fdfe707f3232260ee239ba2b25206cd1f8d193cc17e9793d4d73f61b` |
 
-Release 0.5.1 has no debug build, so none is vendored: the v0.4.1 `libSceAmpr-debug.sprx` was removed
-with the rest of 0.4.1. `SHA256SUMS` still names a `libSceAmpr-debug.sprx` line; check with
+Only the release build is vendored (Forge embeds one runtime); the release's `libSceAmpr-debug.sprx` is not.
+`SHA256SUMS` is the release's and names it too; check with
 `shasum -a 256 -c SHA256SUMS --ignore-missing` in this folder. The release binary carries the strings
-`ampr-emu-ng 0.5.1`, `AMPRZPK1`, `AMPRZDT1`, `AMPRPAK4` and `AMPRDAT3`. The source archive's contents
-match `git archive v0.5.1` of the upstream repository file for file (the gzip bytes may differ).
+`ampr-emu-ng 0.5.4`, `AMPRZPK1`, `AMPRZDT1`, `AMPRPAK4` and `AMPRDAT3`. The source archive's contents
+match `git archive v0.5.4` of the upstream repository file for file (the gzip bytes may differ).
 
-Changes since v0.4.1, the build Forge embedded before (`git log v0.4.1..v0.5.1`, 30 commits): the zstd and
+Changes since v0.5.1, the build Forge embedded before (`git log v0.5.1..v0.5.4`, 7 commits): v0.5.2 holds at most 12 of
+the game's open files for itself when the game has no packs and retries an open the system refused for too many files
+(#116); v0.5.3 more fixes of the same kind; v0.5.4 gives a file without a date in an installed FPKG date 1 instead of 0
+(#134: a game stayed on a black screen). The zstd and LZ4 pack formats, the index view and the index ledger are
+unchanged; the dependencies are the same versions.
+
+Changes from v0.4.1 to v0.5.1 (`git log v0.4.1..v0.5.1`, 30 commits): the zstd and
 LZ4 pack formats are unchanged (`crates/ampr-format` rewrote its in-memory view; the magics, versions and
 record layouts are the same; the index ledger stays 80 MiB). Behaviour: mmap of a packed file is no longer
 served (the `/data/ampr_cache` disk cache was removed; upstream says no measured game mmaps a packed
@@ -52,6 +58,10 @@ ampr-emu-ng (kept or replaced by the rule above):
 
 | Pin | Build | SHA-256 |
 |---|---|---|
+| `V053_ZSTD_SHA256` | v0.5.3 release (708144 bytes) | `742f22b7c9993d7ab2462c45aeccb12a8b511ed29d169793cf6b0414e31cd428` |
+| `V052_ZSTD_SHA256` | v0.5.2 release (707568 bytes) | `149c46321d93d24cda4833c9892228bc1c3ae94cc623390a55360ce4d524d1d4` |
+| `V051_ZSTD_SHA256` | v0.5.1 release (706976 bytes), embedded before v0.5.4 | `7ca61afc444f0b44d2f005506dde16cb43e74dae4b1e045323b291b8db1c3d5d` |
+| `V050_ZSTD_SHA256` | v0.5.0 release (715264 bytes) | `7379e49953d8f14f26b45ff06a863ecea56aa90a60ba3d5a375f61c52618a174` |
 | `V041_ZSTD_SHA256` | v0.4.1 release (733104 bytes), embedded before v0.5.1 | `9c7c41b3216bc4f877d67e3c2e5c9c8f9ffabdd5065f4f3fe0dd98fa7228386f` |
 | `V040_ZSTD_SHA256` | v0.4.0 release (775696 bytes) | `8320eb65c16565f42031b9d88b15a447039f0fd7e5694faf5f1cb84cafdba218` |
 | `V035_ZSTD_SHA256` | v0.3.5 release (751504 bytes) | `998f2029b250d954725f864b57f2eee72aefbfb88054a3f1c3df550d4d6c8261` |
@@ -69,9 +79,9 @@ Any other build holding the `AMPRZPK1`, `AMPRPAK4` and `AMPRDAT3` magics counts 
 
 ## Corresponding source
 
-`ampr-emu-ng-0.5.1-src.tar.gz` is the `v0.5.1` tag's source archive, kept as the corresponding source of the
+`ampr-emu-ng-0.5.4-src.tar.gz` is the `v0.5.4` tag's source archive, kept as the corresponding source of the
 binary so nothing depends on upstream staying online (by user decision: vendored, never downloaded at
-build or check time). `ps5/build-docker.sh` in it builds `libSceAmpr.sprx` (and a `libSceAmpr-debug.sprx` the release doesn't carry). The exact environment of the
+build or check time). `ps5/build-docker.sh` in it builds `libSceAmpr.sprx` (and the `libSceAmpr-debug.sprx` of the release, not vendored here). The exact environment of the
 release build is not recorded; this is not a claim that the archive reproduces the binary byte for byte.
 
 ## Licenses

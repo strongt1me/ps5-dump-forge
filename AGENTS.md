@@ -107,16 +107,16 @@ write safety); `docs/LZ4.md` the Pack user guide (zstd and LZ4 packs); `docs/zst
 - `crates/ps5-dump-forge-lz4`: ampr_emu asset packs: AMPRPAK4 manifest + AMPRDAT3 volume writer and
   reader (unpack view as a `SourceTree`), the AMPRIDX3 reader, the packing strategy (`rules.rs`, shared by zstd and LZ4 Pack), LZ4 blocks through
   the C liblz4 (`block.rs`, `lz4-sys`: `LZ4_compress_default` at level 0, `LZ4_compress_HC` at 3..=12,
-  `LZ4_decompress_safe`), the embedded runtime (`runtime.rs`: ampr-emu-ng 0.5.1 `runtime::zstd()`, the one
+  `LZ4_decompress_safe`), the embedded runtime (`runtime.rs`: ampr-emu-ng 0.5.4 `runtime::zstd()`, the one
   bundled, `NG_VERSION`: `build.rs` stores the `.sprx` as one zstd frame (level 22), decoded once on first use
   into a `OnceLock`; size and SHA-256 pinned (`pinned_sizes_and_hashes`); `classify` also recognizes by pinned
   SHA-256 builds no longer shipped: drakmor's ampr_emu 0.4.2.1 release (`RELEASE_SHA256`, `VERSION`), the old
   trace build (`TRACE_SHA256`) and the old ng builds (`OLD_ZSTD_SHA256`, `NG_6972875_SHA256`, `V020_ZSTD_SHA256`, `V030_ZSTD_SHA256`, `V031_ZSTD_SHA256`, `V032_ZSTD_SHA256`, `V033_ZSTD_SHA256`, `V034_ZSTD_SHA256`, `V035_ZSTD_SHA256`, `V040_ZSTD_SHA256`, `V041_ZSTD_SHA256`, `PREVIOUS_ZSTD_SHA256`); `version_of`
   reads an ampr_emu build's version, `ng_version_of` an ampr-emu-ng's). Glue in `core/src/lz4.rs` (open/unpack of LZ4 and zstd packs, index,
   runtime swap). `tree.rs` is `PackedTree`, the packs served as a `SourceTree` from a `writer::measure` pass.
-  `vendor/ampr-emu-ng/`: the ampr-emu-ng v0.5.1 release (tag commit e1789c1; `libSceAmpr.sprx`, embedded as
-  `runtime::zstd()`; `VERSION`; `SHA256SUMS`, the release's, which still names a debug build 0.5.1 doesn't
-  ship) + the tag's source archive. drakmor's ampr_emu (`vendor/ampr_emu/`, `runtime::release()`) is gone (by
+  `vendor/ampr-emu-ng/`: the ampr-emu-ng v0.5.4 release (tag commit 3c06e1d; `libSceAmpr.sprx`, embedded as
+  `runtime::zstd()`; `VERSION`; `SHA256SUMS`, the release's, which also names the release's debug build, not vendored
+  here) + the tag's source archive. drakmor's ampr_emu (`vendor/ampr_emu/`, `runtime::release()`) is gone (by
   user decision); its builds are still detected.
 - `crates/ps5-dump-forge-zstd`: zstd packs (`ampr_zstd.index` + `ampr_zstd-NNN.pak` volumes of at most 4 GiB -
   64 KiB, 256 KiB chunks, one zstd frame or raw each): the format (encode + validating decode), the
@@ -354,7 +354,7 @@ write safety); `docs/LZ4.md` the Pack user guide (zstd and LZ4 packs); `docs/zst
 - zstd packs (`core/src/zstd_pack.rs`, `ps5-dump-forge-zstd`; spec `docs/zstd.md`; named zstd, files on disk AMPR
   style, by user decision: `ampr_zstd.index` (`AMPRZPK1`) + `ampr_zstd-NNN.pak` (`AMPRZDT1`, from 000)): volumes
   (zstd, 256 KiB chunks, a chunk kept raw when zstd doesn't shrink it) that ampr-emu-ng (`runtime::zstd()`,
-  `RuntimeKind::Zstd`, id `zstd`, `vendor/ampr-emu-ng/libSceAmpr.sprx`, the v0.5.1 release, the one runtime
+  `RuntimeKind::Zstd`, id `zstd`, `vendor/ampr-emu-ng/libSceAmpr.sprx`, the v0.5.4 release, the one runtime
   Forge bundles, size and SHA-256 pinned (`ZSTD_SHA256`); the user's runtime, which reads LZ4 packs too and serves
   a fully packed zstd or LZ4 game; by user decision, D2, 0.5.x no longer serves mmap of a packed file (its
   `/data/ampr_cache` disk cache went; upstream measured no game that does); its index cap is 80 MiB;
@@ -389,7 +389,7 @@ write safety); `docs/LZ4.md` the Pack user guide (zstd and LZ4 packs); `docs/zst
   the builder packages its index as it is (upstream's `source::packed_kind`: LZ4 or zstd packs). Remove backport is
   refused in the UI for a packed source (`zstdBackport`/`lz4Backport`: unpack first). Its label is
   shown wherever the LZ4 one is: the source card's AMPR tile (`AmprTile`, one for LZ4 and zstd, by user
-  decision: the runtime with its version as the title, e.g. `ampr-emu-ng 0.5.1`, `ampr_emu 0.4.2.1`, "No runtime" (with no notes, by user decision);
+  decision: the runtime with its version as the title, e.g. `ampr-emu-ng 0.5.4`, `ampr_emu 0.4.2.1`, "No runtime" (with no notes, by user decision);
   the value Packed (zstd) / Packed (LZ4) in the green neon look, Damaged packs as before, Unpacked greyed
   `.tile.unpacked`).
   UI: Build's packs row (Build, below); How pack works in `PackHelp.tsx`. Job rows: `jobType` `pack`, a tag
@@ -424,7 +424,7 @@ write safety); `docs/LZ4.md` the Pack user guide (zstd and LZ4 packs); `docs/zst
 - Every conversion repairs an AMPR title (`eboot.bin` imports libSceAmpr; by user decision): any target, Build,
   CLI, server and pack jobs alike (`lz4::plain` for a request without LZ4 options, `prepare`'s full path otherwise).
   Edit jobs are the exception (their own index rule, runtime never swapped; see Edit files below).
-  Runtime (by user decision, the redesign's rule): one bundled runtime, ampr-emu-ng 0.5.1 (`runtime::zstd()`), no
+  Runtime (by user decision, the redesign's rule): one bundled runtime, ampr-emu-ng 0.5.4 (`runtime::zstd()`), no
   version selector; drakmor's ampr_emu is no longer shipped, only detected (`classify`, `version_of`,
   `Lz4Facts.runtime`). `lz4::runtime_of(tree)` → `Runtime`, then `Runtime::action(ampr, packs,
   replace_ampr_emu)` → `RuntimeAction`, shared by the jobs and `inspect`: `Install` where an AMPR title has
@@ -1797,7 +1797,7 @@ write safety); `docs/LZ4.md` the Pack user guide (zstd and LZ4 packs); `docs/zst
 - zstd packs (`docs/zstd.md`): `ampr_zstd.index` (`AMPRZPK1`, version 1, 128-byte header, file, chunk and volume
   records, FNV-1a 64 path hashes, CRC-32 over header and tables) and `ampr_zstd-NNN.pak` volumes (`AMPRZDT1`, from 000; 64-byte header with
   the index's archive id, at most 4 GiB - 64 KiB, at most 4,096); 256 KiB chunks, each one zstd frame or raw
-  when zstd doesn't shrink it. Only ampr-emu-ng (`vendor/ampr-emu-ng/libSceAmpr.sprx`, v0.5.1, `runtime::zstd()`) reads them. Not an SMP image, as LZ4 packs.
+  when zstd doesn't shrink it. Only ampr-emu-ng (`vendor/ampr-emu-ng/libSceAmpr.sprx`, v0.5.4, `runtime::zstd()`) reads them. Not an SMP image, as LZ4 packs.
 
 ## Commands
 ```sh

@@ -72,7 +72,7 @@ covered the UFS2 extractor, which Forge doesn't use). Those were dropped, not re
 
 drakmor's `ampr_emu` runtime is no longer vendored or embedded: `ps5-dump-forge-lz4` still recognises its builds in a game folder (`runtime::classify` by pinned SHA-256, `runtime::version_of`), and `scripts/check-lz4.sh` takes its 0.4.2.1 source archive from `AMPR_EMU_SRC`.
 
-`ampr-emu-ng/` holds the unmodified ampr-emu-ng v0.5.1 release files (`libSceAmpr.sprx`, `SHA256SUMS`, `VERSION`; the release has no debug build here) and the tagged source archive; `ps5-dump-forge-lz4` embeds `libSceAmpr.sprx` (stored zstd-compressed by `crates/ps5-dump-forge-lz4/build.rs`, whose path names no version, so an upgrade replaces the files; decoded by `runtime::zstd()`); older builds, 0.4.1 included, are recognized by their pinned SHA-256 only; see its `README.md`.
+`ampr-emu-ng/` holds the unmodified ampr-emu-ng v0.5.4 release files (`libSceAmpr.sprx`, `SHA256SUMS`, `VERSION`; the release has no debug build here) and the tagged source archive; `ps5-dump-forge-lz4` embeds `libSceAmpr.sprx` (stored zstd-compressed by `crates/ps5-dump-forge-lz4/build.rs`, whose path names no version, so an upgrade replaces the files; decoded by `runtime::zstd()`); older builds, 0.4.1 included, are recognized by their pinned SHA-256 only; see its `README.md`.
 
 ## lzma-rust2
 
@@ -85,6 +85,7 @@ tests don't cover it. Drop it once upstream bounds the decoder itself.
 | Patch | What it does |
 |---|---|
 | `0021-lzma2-mt-bound-units-out.patch` | `Lzma2ReaderMt` kept dispatching work units while it waited for the next one in order, keeping every unit decoded ahead of it: one lagging worker let decoded data pile up without bound. It now dispatches only while fewer than two units per worker are out (dispatched, not yet returned), and a dropped reader drops its result receiver and joins its workers (each finishes its current unit), so no detached worker still holds buffers when the next reader starts. That bounds what `sevenz.rs` sizes its decode threads by (a dictionary and six runs per worker, inside a 256 MiB budget). Found on a solid 13.4 GB 7z: one thread took 143 s, 14 took 22 s at a 314 MiB peak. |
+| `0036-ng-releases-0.5.4.patch` | `ampr_pack::ng::NG_RELEASES` knows every ampr-emu-ng release up to 0.5.4 by the SHA-256 GitHub publishes for its `libSceAmpr.sprx`: a game packed with one of them is named with its version. Comes with the bundled runtime 0.5.4 (`vendor/ampr-emu-ng/`). |
 
 ## License file
 

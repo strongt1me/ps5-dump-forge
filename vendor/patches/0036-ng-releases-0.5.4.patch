@@ -1,0 +1,25 @@
+diff --git a/ps5upload-fpkg/src/ampr_pack/ng.rs b/ps5upload-fpkg/src/ampr_pack/ng.rs
+index 7a0a01f..77698f5 100644
+--- a/ps5upload-fpkg/src/ampr_pack/ng.rs
++++ b/ps5upload-fpkg/src/ampr_pack/ng.rs
+@@ -15,7 +15,19 @@ use crate::source::SourceTree;
+ pub const ZSTD_INDEX: &str = "ampr_zstd.index";
+ 
+ /// ampr-emu-ng releases: version and the SHA-256 GitHub publishes for its `libSceAmpr.sprx`.
+-pub const NG_RELEASES: [(&str, &str); 10] = [
++pub const NG_RELEASES: [(&str, &str); 13] = [
++    (
++        "0.5.4",
++        "61ad78cf0bcb8baa5f64d356139b501e696818dcf58dcd64828d0b1b2c753e15",
++    ),
++    (
++        "0.5.3",
++        "742f22b7c9993d7ab2462c45aeccb12a8b511ed29d169793cf6b0414e31cd428",
++    ),
++    (
++        "0.5.2",
++        "149c46321d93d24cda4833c9892228bc1c3ae94cc623390a55360ce4d524d1d4",
++    ),
+     (
+         "0.5.1",
+         "7ca61afc444f0b44d2f005506dde16cb43e74dae4b1e045323b291b8db1c3d5d",
