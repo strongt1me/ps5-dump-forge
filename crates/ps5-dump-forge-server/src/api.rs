@@ -636,6 +636,9 @@ impl Server {
             "stopping": self.stopping.load(Ordering::SeqCst),
             "self_copy": crate::self_copy_status(),
             "handover": true,
+            // A `.pkg` job of a PS4 game writes its trophy entries (vendor patch 0034): a client that
+            // needs them asks for this.
+            "ps4_pkg": true,
             "bundled_ng_version": ps5_dump_forge_lz4::runtime::NG_VERSION,
             "cli_asset": match self.opts.platform {
                 Platform::Ps5 => None,

@@ -571,6 +571,33 @@ mod tests {
         assert_eq!(out["data/a.bin"], before["data/a.bin"]);
     }
 
+    /// This branch: a PS4 package job writes the game's trophy files as container entries too (vendor patches 0034, 0035),
+    /// whatever letter case the dump gave them; without the entry the console fails at start with NP-103284-8.
+    #[test]
+    fn a_ps4_package_carries_the_trophy_entries() {
+        let mut trp = b"\xDC\xA2\x4D\x00".to_vec();
+        trp.resize(4096, 7);
+        for (name, path) in [
+            ("lower", "sce_sys/trophy/trophy00.trp"),
+            ("upper", "sce_sys/TROPHY/TROPHY00.TRP"),
+        ] {
+            let dir = crate::test_dir(&format!("ps4-trophy-{name}"));
+            let src = dir.join("src");
+            let mut files = files_v1();
+            files.push((path, trp.clone()));
+            game(&src, "01.00", "gd", &files);
+            let out = dir.join("game.pkg");
+            let report = run(&request(&src, "pkg", &out)).unwrap();
+            assert!(report.files > 0);
+            let cnt = ps5upload_fpkg::cnt::Cnt::from_bytes(std::fs::read(&out).unwrap()).unwrap();
+            assert!(cnt.entry(0x1400).is_some(), "{name}: no trophy entry");
+            // The file stays in the image as well, spelt as the console looks for it.
+            let back = dir.join("back");
+            run(&request(&out, "folder", &back)).unwrap();
+            assert_eq!(tree(&back)["sce_sys/trophy/trophy00.trp"], trp, "{name}");
+        }
+    }
+
     #[test]
     fn update_merges_into_its_game() {
         let dir = crate::test_dir("ps4-merge");

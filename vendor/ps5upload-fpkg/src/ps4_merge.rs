@@ -135,6 +135,23 @@ pub fn with_category(sfo: &[u8], category: &str) -> Result<Vec<u8>> {
     Err(bad())
 }
 
+/// A PS4 trophy file's start (`DC A2 4D 00`).
+pub const TRP_MAGIC: [u8; 4] = [0xDC, 0xA2, 0x4D, 0x00];
+
+/// `sce_sys/trophy/trophyNN.trp`, in any letter case.
+pub fn is_trophy_file(path: &str) -> bool {
+    let low = path.to_ascii_lowercase();
+    low.strip_prefix("sce_sys/trophy/trophy")
+        .and_then(|r| r.strip_suffix(".trp"))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether `path` in `tree` starts as a trophy file does.
+pub fn is_trp(tree: &mut dyn SourceTree, path: &str) -> bool {
+    tree.read_range(path, 0, 4)
+        .is_ok_and(|head| head.as_slice() == TRP_MAGIC)
+}
+
 impl Ps4Merged {
     /// `update` merged over `game`, after the checks in the module docs.
     pub fn new(mut game: Box<dyn SourceTree>, mut update: Box<dyn SourceTree>) -> Result<Self> {
