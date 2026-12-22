@@ -34,6 +34,11 @@ patch**); it isn't converted alone, since it holds only the files it changed. A 
 package: install it with **Install**. Packs, backport, the AMPR runtime and Sony metadata are PS5 only and
 aren't offered for a PS4 game.
 
+This branch (`ps4-pkg-trophies-071`) adds the game's trophies to that package: each `sce_sys/trophy/trophyNN.trp`
+becomes a container entry too (0x1400 on, any letter case in the dump), so the console registers them at install;
+without it the game installs, but stops at start with NP-103284-8. Vendor patches 0037 and 0038; `/api/session`
+says `"ps4_pkg": true`.
+
 ## Transfers and on-the-fly conversion
 
 A paired Forge (a computer or a PS5) and a saved NAS (SMB, FTP or NFS) are sources and outputs like a local

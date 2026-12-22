@@ -1,0 +1,426 @@
+diff --git a/ps5upload-fpkg/src/lib.rs b/ps5upload-fpkg/src/lib.rs
+index c8db9defbc89b81f67ce16003d11d999a8011ad3..a7bc7a062d82e045a65a136da05a88f37e773613 100644
+--- a/ps5upload-fpkg/src/lib.rs
++++ b/ps5upload-fpkg/src/lib.rs
+@@ -64,6 +64,7 @@ pub mod ps4_merge;
+ pub mod ps4_param;
+ pub mod ps4_pkg;
+ pub mod ps4_pkg_write;
++pub mod ps4_trophy;
+ pub mod remote_source;
+ pub mod rsa;
+ pub mod sample;
+diff --git a/ps5upload-fpkg/src/ps4_merge.rs b/ps5upload-fpkg/src/ps4_merge.rs
+index a77a1cc48aa69fa9da892299843c1e08bb97e47c..6dca1070e3d7131572a362233142cecf71aaf5b9 100644
+--- a/ps5upload-fpkg/src/ps4_merge.rs
++++ b/ps5upload-fpkg/src/ps4_merge.rs
+@@ -190,6 +190,23 @@ pub fn with_category(sfo: &[u8], category: &str) -> Result<(Vec<u8>, Vec<String>
+     Err(bad())
+ }
+ 
++/// A PS4 trophy file's start (`DC A2 4D 00`).
++pub const TRP_MAGIC: [u8; 4] = [0xDC, 0xA2, 0x4D, 0x00];
++
++/// `sce_sys/trophy/trophyNN.trp`, in any letter case.
++pub fn is_trophy_file(path: &str) -> bool {
++    let low = path.to_ascii_lowercase();
++    low.strip_prefix("sce_sys/trophy/trophy")
++        .and_then(|r| r.strip_suffix(".trp"))
++        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
++}
++
++/// Whether `path` in `tree` starts as a trophy file does.
++pub fn is_trp(tree: &mut dyn SourceTree, path: &str) -> bool {
++    tree.read_range(path, 0, 4)
++        .is_ok_and(|head| head.as_slice() == TRP_MAGIC)
++}
++
+ impl Ps4Merged {
+     /// `update` merged over `game`, after the checks in the module docs.
+     pub fn new(mut game: Box<dyn SourceTree>, mut update: Box<dyn SourceTree>) -> Result<Self> {
+diff --git a/ps5upload-fpkg/src/ps4_pkg_write.rs b/ps5upload-fpkg/src/ps4_pkg_write.rs
+index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b221767be8df0 100644
+--- a/ps5upload-fpkg/src/ps4_pkg_write.rs
++++ b/ps5upload-fpkg/src/ps4_pkg_write.rs
+@@ -12,7 +12,10 @@
+ //! - a container header (`\x7FCNT`, signed under `PkgPublicKeys[3]`), its entries from 0x2000:
+ //!   the keys, the image key wrapped under the fake key, digests, names, the PlayGo files, a
+ //!   debug licence, `param.sfo` (its `PUBTOOLINFO` and `PUBTOOLVER` rewritten), and every file
+-//!   directly in `sce_sys` that has an entry name (`icon0.png`, `pic1.png`, `nptitle.dat`...);
++//!   directly in `sce_sys` that has an entry name (`icon0.png`, `pic1.png`, `nptitle.dat`...),
++//!   and each `sce_sys/trophy/trophyNN.trp` (also kept in the image), but for the extra
++//!   `trophy00.trp` a dump adds to a game whose trophy files start at `trophy01.trp`
++//!   ([`crate::ps4_trophy`]);
+ //! - from the next 512 KiB on, an outer PFS of 64 KiB blocks, signed and encrypted (AES-XTS per
+ //!   4 KiB sector) with keys from the content ID and the all-zero passcode, its seed all zeros;
+ //! - its one file, `pfs_image.dat`: a version-6 PFSC whose blocks are stored (or zlib where that
+@@ -23,8 +26,10 @@
+ //! spill into another block (LibOrbisPkg moves an entry that would end in a block's last 280
+ //! bytes to the next block, but sizes the folder by the entries alone) is sized to hold them;
+ //! only the top `sce_sys` gives entries (LibOrbisPkg also leaves out of the image entry-named
+-//! files of any folder named `sce_sys`); the licence a game already has is kept (Alembic's
+-//! choice). Where neither applies, the package is LibOrbisPkg's byte for byte (tests).
++//! files of any folder named `sce_sys`), and its `trophy` folder, which LibOrbisPkg leaves out
++//! of the entries (a game without its trophy entry fails at start with NP-103284-8); the
++//! licence a game already has is kept (Alembic's choice). Where none applies, the package is
++//! LibOrbisPkg's byte for byte (tests).
+ //!
+ //! Only a game (CATEGORY `gd`). An update (`gp`) is refused: LibOrbisPkg's own project check
+ //! refuses one, Alembic writes none, and real updates differ (another content type, PlayGo
+@@ -1992,9 +1997,15 @@ pub fn write(
+ 
+     // The game's folders, the top sce_sys spelt as the console spells it.
+     let mut root = Node::default();
++    // A trophy file a dump added that the game doesn't list stops it at start (#1222).
++    let extra_trophy = match crate::ps4_trophy::check(tree) {
++        crate::ps4_trophy::TrophyFiles::Extra(path) => Some(path),
++        _ => None,
++    };
+     let listed: Vec<(String, u64)> = tree
+         .files()
+         .iter()
++        .filter(|f| extra_trophy.as_deref() != Some(f.path.as_str()))
+         .map(|f| (f.path.clone(), f.size))
+         .collect();
+     let canonical = |path: &str| -> Vec<String> {
+@@ -2116,6 +2127,19 @@ pub fn write(
+                     continue;
+                 }
+             }
++            // A trophy file (`sce_sys/trophy/trophyNN.trp`) is a container entry too: the
++            // console registers the game's trophies from that entry, and a package without it
++            // installs but the game stops at start with NP-103284-8 (trophy registration failed).
++            // The file stays in the image as well, as in a package built with the trophy entry
++            // added to LibOrbisPkg's PkgBuilder (tested on a PS5 Pro, FW 13.60).
++            if let Some(r) = rel.filter(|r| r.starts_with("trophy/")) {
++                let sys_rel = format!("{r}{name}");
++                if let Some(id) =
++                    entry_id_for_path(&sys_rel).filter(|id| (0x1400..0x1500).contains(id))
++                {
++                    w.entries.push((id, sys_rel, src.clone()));
++                }
++            }
+             w.fs.add_file(FsFile {
+                 name: name.clone(),
+                 parent: dir,
+@@ -2135,6 +2159,9 @@ pub fn write(
+         empty_dirs: Vec::new(),
+     };
+     add(&mut w, &root, 0, None, "");
++    // The trophy entries after the other sce_sys ones, as the tested package has them.
++    w.entries
++        .sort_by_key(|(id, _, _)| (0x1400..0x1500).contains(id));
+     let Some(sce_sys) = w.sce_sys else {
+         return format_err("the game has no sce_sys folder");
+     };
+@@ -2639,10 +2666,15 @@ pub fn write(
+             (_, Some(n)) if e.id >= 0x400 => n.clone(),
+             _ => continue,
+         };
++        let path = format!("sce_sys/{name}");
++        // A trophy entry is also a file of the image; the package reads back as that one.
++        if files.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
++            continue;
++        }
+         let mut data = e.data.clone();
+         data.resize(e.size as usize, 0);
+         files.push(Expected {
+-            path: format!("sce_sys/{name}"),
++            path,
+             size: data.len() as u64,
+             sha256: sha256(&data),
+         });
+diff --git a/ps5upload-fpkg/src/ps4_trophy.rs b/ps5upload-fpkg/src/ps4_trophy.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..3cdd6174ade115949273bb6a079e7c51559ffb90
+--- /dev/null
++++ b/ps5upload-fpkg/src/ps4_trophy.rs
+@@ -0,0 +1,288 @@
++//! A PS4 game's trophy files against the trophy sets its `sce_sys/npbind.dat` names (#1222).
++//!
++//! `npbind.dat` lists the game's NP communication IDs (`NPWR01234_00`), one per trophy set, and
++//! the game's package carries one `sce_sys/trophy/trophyNN.trp` for each. A game with one set
++//! has `trophy00.trp`; Uncharted: The Nathan Drake Collection (CUSA02320) names three and its
++//! package has `trophy01.trp` to `trophy03.trp`, no `trophy00.trp`.
++//!
++//! A dump adds `trophy00.trp` whatever the game has: the dumper copies the trophy file the
++//! console installed for the first ID it finds in `npbind.dat` to that name (our own
++//! `ps4_dump` in `payload/src/app_dump_core.c` does the same). For a game whose sets start at
++//! `trophy01.trp` that is one file too many, a second copy of `trophy01.trp`, and a package
++//! carrying it is refused at start: trophyCheck `0x805516f7`, "The data is corrupted". Built
++//! without it, the game starts (reported on a PS5 Pro, 13.60).
++//!
++//! So the extra file is left out only when it is exactly that: `npbind.dat` names `K` IDs, the
++//! trophy files are `trophy00.trp` to `trophyK.trp` (`K + 1`), all of them trophy files, and
++//! `trophy00.trp` is as big as `trophy01.trp`, the first set's file it was copied from. Any
++//! other count that does not match is only a warning before the build: which file is extra
++//! is not known then, and leaving out a game's real trophy file stops it as surely.
++
++use crate::ps4_merge::{is_trophy_file, is_trp};
++use crate::source::{read_small, SourceTree};
++
++/// Where a PS4 game keeps the IDs of its trophy sets.
++pub const NPBIND: &str = "sce_sys/npbind.dat";
++
++/// What the trophy files are against `npbind.dat`.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum TrophyFiles {
++    /// As many as `npbind.dat` names, or nothing to compare (no `npbind.dat`, no ID in it).
++    Match,
++    /// One file the dump added (its path as listed): the package leaves it out.
++    Extra(String),
++    /// A count that does not match, with no way to tell which file is extra: words for a
++    /// warning.
++    Mismatch(String),
++}
++
++/// The NP communication IDs (`NPWR01234_00`) an `npbind.dat` names, in order, each once. The
++/// file's layout around them (a header, then a type-length-value entry per ID with its
++/// signature) is not needed: an ID is `NPWR`, five digits, `_` and two digits.
++pub fn npbind_ids(bytes: &[u8]) -> Vec<String> {
++    const LEN: usize = 12;
++    let mut ids: Vec<String> = Vec::new();
++    let mut i = 0;
++    while i + LEN <= bytes.len() {
++        let c = &bytes[i..i + LEN];
++        let is_id = c.starts_with(b"NPWR")
++            && c[4..9].iter().all(u8::is_ascii_digit)
++            && c[9] == b'_'
++            && c[10..12].iter().all(u8::is_ascii_digit);
++        if is_id {
++            let id = String::from_utf8_lossy(c).into_owned();
++            if !ids.contains(&id) {
++                ids.push(id);
++            }
++            i += LEN;
++        } else {
++            i += 1;
++        }
++    }
++    ids
++}
++
++/// The trophy files of the game in `tree` against its `npbind.dat` (module docs).
++pub fn check(tree: &mut dyn SourceTree) -> TrophyFiles {
++    let Some(npbind) = tree
++        .files()
++        .iter()
++        .find(|f| f.path.eq_ignore_ascii_case(NPBIND))
++        .map(|f| f.path.clone())
++    else {
++        return TrophyFiles::Match;
++    };
++    let ids = read_small(tree, &npbind, 1 << 20)
++        .map(|b| npbind_ids(&b))
++        .unwrap_or_default();
++    if ids.is_empty() {
++        return TrophyFiles::Match;
++    }
++    // (number, path, size), by number.
++    let mut trophies: Vec<(u32, String, u64)> = tree
++        .files()
++        .iter()
++        .filter(|f| is_trophy_file(&f.path))
++        .filter_map(|f| {
++            let low = f.path.to_ascii_lowercase();
++            let n = low
++                .strip_prefix("sce_sys/trophy/trophy")?
++                .strip_suffix(".trp")?
++                .parse()
++                .ok()?;
++            Some((n, f.path.clone(), f.size))
++        })
++        .collect();
++    trophies.sort();
++    let k = ids.len();
++    if trophies.is_empty() || trophies.len() == k {
++        return TrophyFiles::Match;
++    }
++    let numbered_from_zero = trophies
++        .iter()
++        .enumerate()
++        .all(|(i, (n, _, _))| *n as usize == i);
++    let paths: Vec<String> = trophies.iter().map(|(_, p, _)| p.clone()).collect();
++    let all_trp = paths.iter().all(|p| is_trp(tree, p));
++    if trophies.len() == k + 1 && numbered_from_zero && all_trp && trophies[0].2 == trophies[1].2 {
++        return TrophyFiles::Extra(trophies[0].1.clone());
++    }
++    let names: Vec<&str> = trophies
++        .iter()
++        .map(|(_, p, _)| p.rsplit('/').next().unwrap_or(p))
++        .collect();
++    TrophyFiles::Mismatch(format!(
++        "{NPBIND} names {k} trophy set{} ({}) but sce_sys/trophy has {} trophy file{} ({}). A \
++         trophy file the game doesn't list can make the console refuse to start it with \"The \
++         data is corrupted\": if the game's own package doesn't have one of them, remove that \
++         file before building.",
++        if k == 1 { "" } else { "s" },
++        ids.join(", "),
++        trophies.len(),
++        if trophies.len() == 1 { "" } else { "s" },
++        names.join(", "),
++    ))
++}
++
++#[cfg(test)]
++pub(crate) mod tests {
++    use super::*;
++    use crate::source::FolderSource;
++
++    /// An `npbind.dat` laid out as the console's: a big-endian header (magic `D2 94 A0 18`,
++    /// version 1, file size, entry size, entry count) and per ID a type-length-value entry,
++    /// type 0x10 with the 12-byte ID, then type 0x11 with a 160-byte signature, padded.
++    pub(crate) fn npbind(ids: &[&str]) -> Vec<u8> {
++        const ENTRY: usize = 0x4C0;
++        let mut out = Vec::new();
++        out.extend_from_slice(&0xD294_A018u32.to_be_bytes());
++        out.extend_from_slice(&1u32.to_be_bytes());
++        out.extend_from_slice(&((0x60 + ENTRY * ids.len() + 0x14) as u64).to_be_bytes());
++        out.extend_from_slice(&(ENTRY as u64).to_be_bytes());
++        out.extend_from_slice(&(ids.len() as u64).to_be_bytes());
++        out.resize(0x60, 0);
++        for id in ids {
++            let start = out.len();
++            out.extend_from_slice(&0x10u16.to_be_bytes());
++            out.extend_from_slice(&12u16.to_be_bytes());
++            out.extend_from_slice(id.as_bytes());
++            out.extend_from_slice(&[0; 4]);
++            out.extend_from_slice(&0x11u16.to_be_bytes());
++            out.extend_from_slice(&160u16.to_be_bytes());
++            // A signature: bytes that look like nothing in particular, "NPWR" among them.
++            out.extend((0..160u32).map(|i| b"NPWR9"[i as usize % 5] ^ (i as u8 & 0x40)));
++            out.resize(start + ENTRY, 0);
++        }
++        out.extend_from_slice(&[0xAB; 0x14]);
++        out
++    }
++
++    pub(crate) fn trp(len: usize, fill: u8) -> Vec<u8> {
++        let mut b = crate::ps4_merge::TRP_MAGIC.to_vec();
++        b.resize(len, fill);
++        b
++    }
++
++    fn game(dir: &std::path::Path, ids: &[&str], trophies: &[(&str, Vec<u8>)]) -> FolderSource {
++        std::fs::create_dir_all(dir.join("sce_sys/trophy")).unwrap();
++        std::fs::write(dir.join("sce_sys/param.sfo"), b"sfo").unwrap();
++        if !ids.is_empty() {
++            std::fs::write(dir.join(NPBIND), npbind(ids)).unwrap();
++        }
++        for (name, bytes) in trophies {
++            std::fs::write(dir.join("sce_sys/trophy").join(name), bytes).unwrap();
++        }
++        FolderSource::open(dir).unwrap()
++    }
++
++    fn scratch(name: &str) -> std::path::PathBuf {
++        crate::test_tmp::temp_path(format!("ps4-trophy-{}-{name}", std::process::id()))
++    }
++
++    const UNCHARTED: [&str; 3] = ["NPWR08924_00", "NPWR08925_00", "NPWR08926_00"];
++
++    #[test]
++    fn npbind_names_its_ids_in_order_once_each() {
++        let mut b = npbind(&UNCHARTED);
++        b.extend_from_slice(b"NPWR08924_00NPWR1234_00NPWRABCDE_00");
++        assert_eq!(npbind_ids(&b), UNCHARTED);
++        assert!(npbind_ids(b"").is_empty());
++        assert!(npbind_ids(&[0u8; 64]).is_empty());
++    }
++
++    /// #1222: Uncharted's dump, three IDs and trophy00 to trophy03, trophy00 a copy of
++    /// trophy01: trophy00 is the extra one.
++    #[test]
++    fn the_dumps_added_trophy00_is_the_extra_one() {
++        let dir = scratch("trophy-extra");
++        let mut t = game(
++            &dir,
++            &UNCHARTED,
++            &[
++                ("trophy00.trp", trp(900, 1)),
++                ("trophy01.trp", trp(900, 1)),
++                ("trophy02.trp", trp(700, 2)),
++                ("trophy03.trp", trp(800, 3)),
++            ],
++        );
++        assert_eq!(
++            check(&mut t),
++            TrophyFiles::Extra("sce_sys/trophy/trophy00.trp".into())
++        );
++        std::fs::remove_dir_all(&dir).ok();
++    }
++
++    #[test]
++    fn a_game_with_as_many_files_as_ids_is_left_alone() {
++        let dir = scratch("trophy-match");
++        let mut one = game(&dir, &["NPWR01234_00"], &[("trophy00.trp", trp(64, 1))]);
++        assert_eq!(check(&mut one), TrophyFiles::Match);
++        std::fs::remove_dir_all(&dir).ok();
++        // No npbind.dat, or one with no ID: nothing to compare.
++        let mut none = game(
++            &dir,
++            &[],
++            &[("trophy00.trp", trp(64, 1)), ("trophy01.trp", trp(64, 1))],
++        );
++        assert_eq!(check(&mut none), TrophyFiles::Match);
++        std::fs::write(dir.join(NPBIND), [0u8; 128]).unwrap();
++        let mut unreadable = FolderSource::open(&dir).unwrap();
++        assert_eq!(check(&mut unreadable), TrophyFiles::Match);
++        std::fs::remove_dir_all(&dir).ok();
++    }
++
++    /// When which file is extra isn't certain, nothing is left out: a warning names them.
++    #[test]
++    fn an_uncertain_count_is_only_a_warning() {
++        let dir = scratch("trophy-unsure");
++        // trophy00 is not the size of trophy01: not a copy of it.
++        let mut t = game(
++            &dir,
++            &UNCHARTED,
++            &[
++                ("trophy00.trp", trp(500, 1)),
++                ("trophy01.trp", trp(900, 1)),
++                ("trophy02.trp", trp(700, 2)),
++                ("trophy03.trp", trp(800, 3)),
++            ],
++        );
++        let TrophyFiles::Mismatch(words) = check(&mut t) else {
++            panic!("a mismatch");
++        };
++        assert!(words.contains("names 3 trophy sets"), "{words}");
++        assert!(
++            words.contains("trophy00.trp, trophy01.trp, trophy02.trp, trophy03.trp"),
++            "{words}"
++        );
++        std::fs::remove_dir_all(&dir).ok();
++        // Two files beyond the IDs, or a gap in the numbers.
++        let mut t = game(
++            &dir,
++            &["NPWR01234_00"],
++            &[
++                ("trophy00.trp", trp(64, 1)),
++                ("trophy01.trp", trp(64, 1)),
++                ("trophy02.trp", trp(64, 1)),
++            ],
++        );
++        assert!(matches!(check(&mut t), TrophyFiles::Mismatch(_)));
++        std::fs::remove_dir_all(&dir).ok();
++        let mut t = game(
++            &dir,
++            &["NPWR01234_00"],
++            &[("trophy00.trp", trp(64, 1)), ("trophy02.trp", trp(64, 1))],
++        );
++        assert!(matches!(check(&mut t), TrophyFiles::Mismatch(_)));
++        std::fs::remove_dir_all(&dir).ok();
++        // A trophy file that is no trophy file (encrypted): not certain either.
++        let mut enc = vec![0u8; 900];
++        enc[0] = 0x55;
++        let mut t = game(
++            &dir,
++            &["NPWR01234_00"],
++            &[("trophy00.trp", enc), ("trophy01.trp", trp(900, 1))],
++        );
++        assert!(matches!(check(&mut t), TrophyFiles::Mismatch(_)));
++        std::fs::remove_dir_all(&dir).ok();
++    }
++}
