@@ -1,5 +1,5 @@
 diff --git a/ps5upload-fpkg/src/ps4_pkg_write.rs b/ps5upload-fpkg/src/ps4_pkg_write.rs
-index 69afdfdce4fde39bfb4d1bd244a120fa1ad1bf99..15ccc9aae25e14499a912fe5f64a3edbd4c8959a 100644
+index 71279a4f7972824bc9e1b97b997859b5099130db..912f7bd6bc63ae3c837f75e75d1ce133641272a5 100644
 --- a/ps5upload-fpkg/src/ps4_pkg_write.rs
 +++ b/ps5upload-fpkg/src/ps4_pkg_write.rs
 @@ -2030,6 +2030,16 @@ pub fn write(

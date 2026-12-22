@@ -39,7 +39,7 @@ index a77a1cc48aa69fa9da892299843c1e08bb97e47c..6dca1070e3d7131572a362233142cecf
      /// `update` merged over `game`, after the checks in the module docs.
      pub fn new(mut game: Box<dyn SourceTree>, mut update: Box<dyn SourceTree>) -> Result<Self> {
 diff --git a/ps5upload-fpkg/src/ps4_pkg_write.rs b/ps5upload-fpkg/src/ps4_pkg_write.rs
-index f81e4088e5b1f8d069eb7162543295649d045fa6..69afdfdce4fde39bfb4d1bd244a120fa1ad1bf99 100644
+index f81e4088e5b1f8d069eb7162543295649d045fa6..71279a4f7972824bc9e1b97b997859b5099130db 100644
 --- a/ps5upload-fpkg/src/ps4_pkg_write.rs
 +++ b/ps5upload-fpkg/src/ps4_pkg_write.rs
 @@ -12,7 +12,10 @@
@@ -161,20 +161,24 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..69afdfdce4fde39bfb4d1bd244a120fa
      for e in &entries {
          let name = match (e.id, &e.name) {
              (0x400, _) => "license.dat".to_string(),
-@@ -2639,10 +2693,22 @@ pub fn write(
+@@ -2639,10 +2693,26 @@ pub fn write(
              (_, Some(n)) if e.id >= 0x400 => n.clone(),
              _ => continue,
          };
 +        let path = format!("sce_sys/{name}");
-+        // A trophy entry is also a file of the image; the package reads back as that one. The
-+        // two are two readings of one source file and must be the same bytes. Where the entry
-+        // lies is kept: `read_back` reads it from the package too.
++        // An entry that is also a file of the image: the package reads back as that one. A
++        // trophy entry and its file are two readings of one source file and must be the same
++        // bytes; where the entry lies is kept, `read_back` reads it from the package too. Any
++        // other entry of that name may differ: the writer makes `license.dat` and the playgo
++        // files itself, and a dump that spells them otherwise keeps its own in the image.
 +        if let Some(f) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&path)) {
-+            let sha = sha256(&e.data);
-+            if f.size != e.data.len() as u64 || f.sha256 != sha {
-+                return format_err(format!("{path} changed while it was being packaged"));
++            if (0x1400..0x1500).contains(&e.id) {
++                let sha = sha256(&e.data);
++                if f.size != e.data.len() as u64 || f.sha256 != sha {
++                    return format_err(format!("{path} changed while it was being packaged"));
++                }
++                trophy_entries.push((u64::from(e.offset), sha, f.size));
 +            }
-+            trophy_entries.push((u64::from(e.offset), sha, f.size));
 +            continue;
 +        }
          let mut data = e.data.clone();
@@ -185,7 +189,7 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..69afdfdce4fde39bfb4d1bd244a120fa
              size: data.len() as u64,
              sha256: sha256(&data),
          });
-@@ -2660,6 +2726,8 @@ pub fn write(
+@@ -2660,6 +2730,8 @@ pub fn write(
          made_licence,
          made_keystone,
          blanked,
@@ -194,7 +198,7 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..69afdfdce4fde39bfb4d1bd244a120fa
      })
  }
  
-@@ -2922,6 +2990,19 @@ pub fn read_back(
+@@ -2922,6 +2994,19 @@ pub fn read_back(
              written.empty_dirs
          ));
      }

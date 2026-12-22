@@ -2704,15 +2704,19 @@ pub fn write(
             _ => continue,
         };
         let path = format!("sce_sys/{name}");
-        // A trophy entry is also a file of the image; the package reads back as that one. The
-        // two are two readings of one source file and must be the same bytes. Where the entry
-        // lies is kept: `read_back` reads it from the package too.
+        // An entry that is also a file of the image: the package reads back as that one. A
+        // trophy entry and its file are two readings of one source file and must be the same
+        // bytes; where the entry lies is kept, `read_back` reads it from the package too. Any
+        // other entry of that name may differ: the writer makes `license.dat` and the playgo
+        // files itself, and a dump that spells them otherwise keeps its own in the image.
         if let Some(f) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&path)) {
-            let sha = sha256(&e.data);
-            if f.size != e.data.len() as u64 || f.sha256 != sha {
-                return format_err(format!("{path} changed while it was being packaged"));
+            if (0x1400..0x1500).contains(&e.id) {
+                let sha = sha256(&e.data);
+                if f.size != e.data.len() as u64 || f.sha256 != sha {
+                    return format_err(format!("{path} changed while it was being packaged"));
+                }
+                trophy_entries.push((u64::from(e.offset), sha, f.size));
             }
-            trophy_entries.push((u64::from(e.offset), sha, f.size));
             continue;
         }
         let mut data = e.data.clone();
