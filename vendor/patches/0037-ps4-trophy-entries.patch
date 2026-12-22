@@ -39,7 +39,7 @@ index a77a1cc48aa69fa9da892299843c1e08bb97e47c..6dca1070e3d7131572a362233142cecf
      /// `update` merged over `game`, after the checks in the module docs.
      pub fn new(mut game: Box<dyn SourceTree>, mut update: Box<dyn SourceTree>) -> Result<Self> {
 diff --git a/ps5upload-fpkg/src/ps4_pkg_write.rs b/ps5upload-fpkg/src/ps4_pkg_write.rs
-index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b221767be8df0 100644
+index f81e4088e5b1f8d069eb7162543295649d045fa6..69afdfdce4fde39bfb4d1bd244a120fa1ad1bf99 100644
 --- a/ps5upload-fpkg/src/ps4_pkg_write.rs
 +++ b/ps5upload-fpkg/src/ps4_pkg_write.rs
 @@ -12,7 +12,10 @@
@@ -67,14 +67,34 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b2217
  //!
  //! Only a game (CATEGORY `gd`). An update (`gp`) is refused: LibOrbisPkg's own project check
  //! refuses one, Alembic writes none, and real updates differ (another content type, PlayGo
-@@ -1992,9 +1997,15 @@ pub fn write(
+@@ -1641,6 +1646,13 @@ pub struct Written {
+     pub made_keystone: bool,
+     /// The malformed `SERVICE_ID_ADDCONT_ADD_n` keys blanked in `param.sfo`.
+     pub blanked: Vec<String>,
++    /// What the trophy check found, for the log: a file left out, or a count that does not
++    /// match. `None` when the trophy files are as `npbind.dat` names them.
++    pub trophy_note: Option<String>,
++    /// The container's trophy entries as written: where each lies in the package, its
++    /// SHA-256 and its size. [`read_back`] reads them from the package, whose reader takes
++    /// the image's file for each.
++    pub trophy_entries: Vec<(u64, [u8; 32], u64)>,
+ }
+ 
+ /// Why this tree can't become a PS4 package, in words; `None` when it can.
+@@ -1992,9 +2004,21 @@ pub fn write(
  
      // The game's folders, the top sce_sys spelt as the console spells it.
      let mut root = Node::default();
 +    // A trophy file a dump added that the game doesn't list stops it at start (#1222).
-+    let extra_trophy = match crate::ps4_trophy::check(tree) {
-+        crate::ps4_trophy::TrophyFiles::Extra(path) => Some(path),
-+        _ => None,
++    let (extra_trophy, trophy_note) = match crate::ps4_trophy::check(tree) {
++        crate::ps4_trophy::TrophyFiles::Extra(path) => {
++            let note = format!(
++                "{path} is left out of the package: the dump added it, npbind.dat does not name it"
++            );
++            (Some(path), Some(note))
++        }
++        crate::ps4_trophy::TrophyFiles::Mismatch(text) => (None, Some(text)),
++        crate::ps4_trophy::TrophyFiles::Match => (None, None),
 +    };
      let listed: Vec<(String, u64)> = tree
          .files()
@@ -83,7 +103,7 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b2217
          .map(|f| (f.path.clone(), f.size))
          .collect();
      let canonical = |path: &str| -> Vec<String> {
-@@ -2116,6 +2127,19 @@ pub fn write(
+@@ -2116,6 +2140,19 @@ pub fn write(
                      continue;
                  }
              }
@@ -103,7 +123,7 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b2217
              w.fs.add_file(FsFile {
                  name: name.clone(),
                  parent: dir,
-@@ -2135,6 +2159,9 @@ pub fn write(
+@@ -2135,6 +2172,9 @@ pub fn write(
          empty_dirs: Vec::new(),
      };
      add(&mut w, &root, 0, None, "");
@@ -113,13 +133,48 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b2217
      let Some(sce_sys) = w.sce_sys else {
          return format_err("the game has no sce_sys folder");
      };
-@@ -2639,10 +2666,15 @@ pub fn write(
+@@ -2184,6 +2224,19 @@ pub fn write(
+             license::license_info_for(&content_id, CONTENT_TYPE_GD as u16).to_vec(),
+         )
+     });
++    // Each is read whole and held until the body is written: capped together, as the PS5
++    // builder caps what it reads whole.
++    let entry_bytes: u64 = w
++        .entries
++        .iter()
++        .filter(|(_, name, _)| name != "param.sfo")
++        .map(|(_, _, src)| listed.iter().find(|(p, _)| p == src).map_or(0, |(_, s)| *s))
++        .sum();
++    if entry_bytes > 256 << 20 {
++        return format_err(format!(
++            "the sce_sys files that become container entries are too large together ({entry_bytes} bytes)"
++        ));
++    }
+     let mut file_entries = Vec::new();
+     for (id, name, src) in &w.entries {
+         if name == "param.sfo" {
+@@ -2631,6 +2684,7 @@ pub fn write(
+             sha256: sha,
+         });
+     }
++    let mut trophy_entries = Vec::new();
+     for e in &entries {
+         let name = match (e.id, &e.name) {
+             (0x400, _) => "license.dat".to_string(),
+@@ -2639,10 +2693,22 @@ pub fn write(
              (_, Some(n)) if e.id >= 0x400 => n.clone(),
              _ => continue,
          };
 +        let path = format!("sce_sys/{name}");
-+        // A trophy entry is also a file of the image; the package reads back as that one.
-+        if files.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
++        // A trophy entry is also a file of the image; the package reads back as that one. The
++        // two are two readings of one source file and must be the same bytes. Where the entry
++        // lies is kept: `read_back` reads it from the package too.
++        if let Some(f) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&path)) {
++            let sha = sha256(&e.data);
++            if f.size != e.data.len() as u64 || f.sha256 != sha {
++                return format_err(format!("{path} changed while it was being packaged"));
++            }
++            trophy_entries.push((u64::from(e.offset), sha, f.size));
 +            continue;
 +        }
          let mut data = e.data.clone();
@@ -130,6 +185,35 @@ index f81e4088e5b1f8d069eb7162543295649d045fa6..9d5ada8ec98b14419b2952f4507b2217
              size: data.len() as u64,
              sha256: sha256(&data),
          });
+@@ -2660,6 +2726,8 @@ pub fn write(
+         made_licence,
+         made_keystone,
+         blanked,
++        trophy_note,
++        trophy_entries,
+     })
+ }
+ 
+@@ -2922,6 +2990,19 @@ pub fn read_back(
+             written.empty_dirs
+         ));
+     }
++    // The container's trophy entries: the reader above takes the image's file for each, so
++    // the entries themselves, which the console registers the trophies from, are read here.
++    let mut raw = File::open(path)?;
++    for (at, sha, size) in &written.trophy_entries {
++        if at.checked_add(*size).is_none_or(|end| end > len) {
++            return format_err("a trophy entry lies outside the package read back");
++        }
++        let mut entry = vec![0u8; *size as usize];
++        read_at(&mut raw, *at, &mut entry)?;
++        if sha256(&entry) != *sha {
++            return format_err("a trophy entry differs between the package and the game");
++        }
++    }
+     let total: u64 = written.files.iter().map(|f| f.size).sum();
+     let mut done = 0u64;
+     progress(0, total);
 diff --git a/ps5upload-fpkg/src/ps4_trophy.rs b/ps5upload-fpkg/src/ps4_trophy.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..3cdd6174ade115949273bb6a079e7c51559ffb90

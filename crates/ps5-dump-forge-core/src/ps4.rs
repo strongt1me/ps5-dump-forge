@@ -429,6 +429,9 @@ pub(crate) fn package(
             written.blanked.join(", ")
         ));
     }
+    if let Some(note) = &written.trophy_note {
+        ctx.log(format!("PS4 package: trophies: {note}"));
+    }
     // ponytail: the vendored writer's own `sync_all` and `set_len` have no U4 retries nor SyncEvery; the upgrade is a vendor patch.
     #[cfg(target_os = "freebsd")]
     if matches!(
@@ -673,11 +676,50 @@ mod tests {
             let report = run(&req).unwrap();
             assert!(report.files > 0);
             let cnt = ps5upload_fpkg::cnt::Cnt::from_bytes(std::fs::read(&out).unwrap()).unwrap();
-            assert!(cnt.entry(0x1400).is_some(), "{name}: no trophy entry");
+            let entry = cnt
+                .entry(0x1400)
+                .unwrap_or_else(|| panic!("{name}: no trophy entry"));
+            assert_eq!(cnt.payload(entry), &trp[..], "{name}: the entry's bytes");
             // The file stays in the image as well, spelt as the console looks for it.
             let back = dir.join("back");
             run(&request(&out, "folder", &back)).unwrap();
             assert_eq!(tree(&back)["sce_sys/trophy/trophy00.trp"], trp, "{name}");
+        }
+    }
+
+    /// A trophy file of the size real ones have, which zlib cannot shrink, beside another file that
+    /// is an entry: the container's body grows past its first 512 KiB, and a compressed package is
+    /// laid out twice around it.
+    #[test]
+    fn a_big_trophy_entry_reads_back() {
+        let mut x = 0x9E37_79B9u32;
+        let mut trp = b"\xDC\xA2\x4D\x00".to_vec();
+        trp.extend((0..700_000).map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        }));
+        for (name, level) in [("stored", KrakenLevel::Stored), ("zlib", KrakenLevel::Fast)] {
+            let dir = crate::test_dir(&format!("ps4-trophy-big-{name}"));
+            let src = dir.join("src");
+            let mut files = files_v1();
+            files.push(("sce_sys/trophy/trophy00.trp", trp.clone()));
+            files.push(("sce_sys/icon0.png", data(11, 30_000)));
+            game(&src, "01.00", "gd", &files);
+            let out = dir.join("game.pkg");
+            let mut req = request(&src, "pkg", &out);
+            req.kraken_level = level;
+            run(&req).unwrap();
+            let cnt = ps5upload_fpkg::cnt::Cnt::from_bytes(std::fs::read(&out).unwrap()).unwrap();
+            let entry = cnt.entry(0x1400).expect("the trophy entry");
+            assert_eq!(cnt.payload(entry), &trp[..], "{name}: the entry's bytes");
+            assert!(cnt.entry(0x1200).is_some(), "{name}: icon0.png is an entry");
+            let back = dir.join("back");
+            run(&request(&out, "folder", &back)).unwrap();
+            let got = tree(&back);
+            assert_eq!(got["sce_sys/trophy/trophy00.trp"], trp, "{name}");
+            assert_eq!(got["eboot.bin"], data(3, 70_000), "{name}");
         }
     }
 
