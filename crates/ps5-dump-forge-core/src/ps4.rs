@@ -750,6 +750,34 @@ mod tests {
         }
     }
 
+    /// An entry the writer makes itself (`license.dat`) beside a file the dump spells otherwise
+    /// (`LICENSE.DAT`): the image keeps the dump's file, the entry is the writer's own, and the two
+    /// differ. Only a trophy entry is compared with the image's file; when every entry was, such a
+    /// dump made no package.
+    #[test]
+    fn an_entry_of_the_writers_own_beside_the_dumps_file_packages() {
+        for (name, level) in [("stored", KrakenLevel::Stored), ("zlib", KrakenLevel::Fast)] {
+            let dir = crate::test_dir(&format!("ps4-own-entry-{name}"));
+            let src = dir.join("src");
+            let mut files = files_v1();
+            files.push(("sce_sys/LICENSE.DAT", data(13, 1_000)));
+            files.push(("sce_sys/PLAYGO-CHUNK.DAT", data(17, 2_000)));
+            game(&src, "01.00", "gd", &files);
+            let out = dir.join("game.pkg");
+            let mut req = request(&src, "pkg", &out);
+            req.kraken_level = level;
+            run(&req).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            let cnt = ps5upload_fpkg::cnt::Cnt::from_bytes(std::fs::read(&out).unwrap()).unwrap();
+            assert!(
+                cnt.entry(0x400).is_some(),
+                "{name}: the writer's license.dat"
+            );
+            let back = dir.join("back");
+            run(&request(&out, "folder", &back)).unwrap();
+            assert_eq!(tree(&back)["eboot.bin"], data(3, 70_000), "{name}");
+        }
+    }
+
     #[test]
     fn update_merges_into_its_game() {
         let dir = crate::test_dir("ps4-merge");
