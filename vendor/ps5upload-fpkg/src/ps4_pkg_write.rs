@@ -1646,6 +1646,13 @@ pub struct Written {
     pub made_keystone: bool,
     /// The malformed `SERVICE_ID_ADDCONT_ADD_n` keys blanked in `param.sfo`.
     pub blanked: Vec<String>,
+    /// What the trophy check found, for the log: a file left out, or a count that does not
+    /// match. `None` when the trophy files are as `npbind.dat` names them.
+    pub trophy_note: Option<String>,
+    /// The container's trophy entries as written: where each lies in the package, its
+    /// SHA-256 and its size. [`read_back`] reads them from the package, whose reader takes
+    /// the image's file for each.
+    pub trophy_entries: Vec<(u64, [u8; 32], u64)>,
 }
 
 /// Why this tree can't become a PS4 package, in words; `None` when it can.
@@ -1998,9 +2005,15 @@ pub fn write(
     // The game's folders, the top sce_sys spelt as the console spells it.
     let mut root = Node::default();
     // A trophy file a dump added that the game doesn't list stops it at start (#1222).
-    let extra_trophy = match crate::ps4_trophy::check(tree) {
-        crate::ps4_trophy::TrophyFiles::Extra(path) => Some(path),
-        _ => None,
+    let (extra_trophy, trophy_note) = match crate::ps4_trophy::check(tree) {
+        crate::ps4_trophy::TrophyFiles::Extra(path) => {
+            let note = format!(
+                "{path} is left out of the package: the dump added it, npbind.dat does not name it"
+            );
+            (Some(path), Some(note))
+        }
+        crate::ps4_trophy::TrophyFiles::Mismatch(text) => (None, Some(text)),
+        crate::ps4_trophy::TrophyFiles::Match => (None, None),
     };
     let listed: Vec<(String, u64)> = tree
         .files()
@@ -2221,6 +2234,19 @@ pub fn write(
             license::license_info_for(&content_id, CONTENT_TYPE_GD as u16).to_vec(),
         )
     });
+    // Each is read whole and held until the body is written: capped together, as the PS5
+    // builder caps what it reads whole.
+    let entry_bytes: u64 = w
+        .entries
+        .iter()
+        .filter(|(_, name, _)| name != "param.sfo")
+        .map(|(_, _, src)| listed.iter().find(|(p, _)| p == src).map_or(0, |(_, s)| *s))
+        .sum();
+    if entry_bytes > 256 << 20 {
+        return format_err(format!(
+            "the sce_sys files that become container entries are too large together ({entry_bytes} bytes)"
+        ));
+    }
     let mut file_entries = Vec::new();
     for (id, name, src) in &w.entries {
         if name == "param.sfo" {
@@ -2668,6 +2694,7 @@ pub fn write(
             sha256: sha,
         });
     }
+    let mut trophy_entries = Vec::new();
     for e in &entries {
         let name = match (e.id, &e.name) {
             (0x400, _) => "license.dat".to_string(),
@@ -2677,8 +2704,15 @@ pub fn write(
             _ => continue,
         };
         let path = format!("sce_sys/{name}");
-        // A trophy entry is also a file of the image; the package reads back as that one.
-        if files.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
+        // A trophy entry is also a file of the image; the package reads back as that one. The
+        // two are two readings of one source file and must be the same bytes. Where the entry
+        // lies is kept: `read_back` reads it from the package too.
+        if let Some(f) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&path)) {
+            let sha = sha256(&e.data);
+            if f.size != e.data.len() as u64 || f.sha256 != sha {
+                return format_err(format!("{path} changed while it was being packaged"));
+            }
+            trophy_entries.push((u64::from(e.offset), sha, f.size));
             continue;
         }
         let mut data = e.data.clone();
@@ -2702,6 +2736,8 @@ pub fn write(
         made_licence,
         made_keystone,
         blanked,
+        trophy_note,
+        trophy_entries,
     })
 }
 
@@ -2963,6 +2999,19 @@ pub fn read_back(
             "the package read back with empty folders {empty:?} where the game has {:?}",
             written.empty_dirs
         ));
+    }
+    // The container's trophy entries: the reader above takes the image's file for each, so
+    // the entries themselves, which the console registers the trophies from, are read here.
+    let mut raw = File::open(path)?;
+    for (at, sha, size) in &written.trophy_entries {
+        if at.checked_add(*size).is_none_or(|end| end > len) {
+            return format_err("a trophy entry lies outside the package read back");
+        }
+        let mut entry = vec![0u8; *size as usize];
+        read_at(&mut raw, *at, &mut entry)?;
+        if sha256(&entry) != *sha {
+            return format_err("a trophy entry differs between the package and the game");
+        }
     }
     let total: u64 = written.files.iter().map(|f| f.size).sum();
     let mut done = 0u64;

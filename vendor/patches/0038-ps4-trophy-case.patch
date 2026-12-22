@@ -1,8 +1,8 @@
 diff --git a/ps5upload-fpkg/src/ps4_pkg_write.rs b/ps5upload-fpkg/src/ps4_pkg_write.rs
-index 9d5ada8ec98b14419b2952f4507b221767be8df0..a7b9a081df310511125813ea45ade2a11b42f3c5 100644
+index 69afdfdce4fde39bfb4d1bd244a120fa1ad1bf99..15ccc9aae25e14499a912fe5f64a3edbd4c8959a 100644
 --- a/ps5upload-fpkg/src/ps4_pkg_write.rs
 +++ b/ps5upload-fpkg/src/ps4_pkg_write.rs
-@@ -2017,6 +2017,16 @@ pub fn write(
+@@ -2030,6 +2030,16 @@ pub fn write(
          if parts.len() > 1 && parts[0].eq_ignore_ascii_case("sce_sys") {
              parts[0] = "sce_sys".into();
          }
