@@ -1,0 +1,267 @@
+diff --git a/ps5upload-fpkg/src/build.rs b/ps5upload-fpkg/src/build.rs
+index 390934dc5e55030165af290815a0e6f239e19c8e..cf90f7a9a48131a18797564da11382587109ce9b 100644
+--- a/ps5upload-fpkg/src/build.rs
++++ b/ps5upload-fpkg/src/build.rs
+@@ -656,7 +656,7 @@ fn read_whole(path: &str) -> bool {
+     path == PARAM_JSON
+         || path == "sce_sys/icon0.png"
+         || path == "sce_sys/icon0.dds"
+-        || cnt_write::PRESENTATION.iter().any(|(_, p, _)| *p == path)
++        || cnt_write::presentation().any(|(_, p, _)| *p == path)
+         || cnt_write::PROTECTED.iter().any(|(_, p, _, _)| *p == path)
+ }
+ 
+@@ -1254,8 +1254,7 @@ fn prepare_with(
+         ));
+     }
+     // What the container now carries, the image leaves out (see `CONTAINER_ONLY`).
+-    let mut carried: std::collections::HashSet<&str> = cnt_write::PRESENTATION
+-        .iter()
++    let mut carried: std::collections::HashSet<&str> = cnt_write::presentation()
+         .filter(|(id, _, _)| extras.iter().any(|e| e.id == *id))
+         .map(|(_, path, _)| *path)
+         .collect();
+@@ -1266,7 +1265,9 @@ fn prepare_with(
+         carried.insert("sce_sys/icon0.dds");
+     }
+     let container_only_file = |f: &SourceFile| {
+-        cnt_write::CONTAINER_ONLY.contains(&f.path.as_str()) && carried.contains(f.path.as_str())
++        carried.contains(f.path.as_str())
++            && (cnt_write::CONTAINER_ONLY.contains(&f.path.as_str())
++                || cnt_write::LOCALIZED.iter().any(|(_, p, _)| *p == f.path))
+     };
+     let container_only: Vec<ManifestEntry> = files
+         .iter()
+@@ -1886,7 +1887,11 @@ fn write_mode(
+                 passcode: &request.passcode,
+                 content_type: cnt_write::content_class(param_json, plan.has_eboot()).0,
+                 drm_type: drm_type(request),
+-                content_flags: cnt_write::content_class(param_json, plan.has_eboot()).1,
++                content_flags: cnt_write::content_flags(
++                    param_json,
++                    plan.has_eboot(),
++                    &prepared.extras,
++                ),
+                 inner_size,
+             })?;
+ 
+diff --git a/ps5upload-fpkg/src/cnt_write.rs b/ps5upload-fpkg/src/cnt_write.rs
+index 8587509743777822d68ee4d852f22a5d0a6c78bb..be14ac9793e773c3d02eb42d4750873e33adf92c 100644
+--- a/ps5upload-fpkg/src/cnt_write.rs
++++ b/ps5upload-fpkg/src/cnt_write.rs
+@@ -67,6 +67,44 @@ pub const PRESENTATION: [(u32, &str, &str); 10] = [
+     (ids::PIC2_DDS, "sce_sys/pic2.dds", "pic2.dds"),
+ ];
+ 
++/// `icon0_NN` for languages 0 to 30 and `playgo-scenarioNN` for scenarios 0 to 15, `.png` and `.dds`.
++macro_rules! localized {
++    ($($n:literal $lang:literal),*; $($m:literal $scenario:literal),*) => {
++        &[
++            $(
++                (0x1201 + $n, concat!("sce_sys/icon0_", $lang, ".png"), concat!("icon0_", $lang, ".png")),
++                (0x1281 + $n, concat!("sce_sys/icon0_", $lang, ".dds"), concat!("icon0_", $lang, ".dds")),
++            )*
++            $(
++                (
++                    0x3010 + $m,
++                    concat!("sce_sys/playgo-scenario", $scenario, ".png"),
++                    concat!("playgo-scenario", $scenario, ".png"),
++                ),
++                (
++                    0x3050 + $m,
++                    concat!("sce_sys/playgo-scenario", $scenario, ".dds"),
++                    concat!("playgo-scenario", $scenario, ".dds"),
++                ),
++            )*
++        ]
++    };
++}
++
++/// The localized icons and the scenario images, container only like [`CONTAINER_ONLY`]. The ids
++/// are those of a Publishing Tools 2.79 package of Uncharted (13 icons and 2 scenarios, matched by
++/// size, #103); the names are the source's.
++/// shortcut: whether the "system" digest covers them is unknown, so it doesn't here.
++pub const LOCALIZED: &[(u32, &str, &str)] = localized!(
++    0 "00", 1 "01", 2 "02", 3 "03", 4 "04", 5 "05", 6 "06", 7 "07", 8 "08", 9 "09", 10 "10", 11 "11", 12 "12", 13 "13", 14 "14", 15 "15", 16 "16", 17 "17", 18 "18", 19 "19", 20 "20", 21 "21", 22 "22", 23 "23", 24 "24", 25 "25", 26 "26", 27 "27", 28 "28", 29 "29", 30 "30";
++    0 "00", 1 "01", 2 "02", 3 "03", 4 "04", 5 "05", 6 "06", 7 "07", 8 "08", 9 "09", 10 "10", 11 "11", 12 "12", 13 "13", 14 "14", 15 "15"
++);
++
++/// Every unprotected file the container carries beside the icons and `param.json`.
++pub fn presentation() -> impl Iterator<Item = &'static (u32, &'static str, &'static str)> {
++    PRESENTATION.iter().chain(LOCALIZED)
++}
++
+ /// Artwork and sound the image need not carry once the container does: the installer
+ /// extracts the container's copies to `/user/appmeta/<title>/`, which is where the system
+ /// reads them, and a Publishing Tools image leaves them out. `param.json`, the trophy and
+@@ -345,10 +383,9 @@ pub fn protected_extras(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<Ex
+         .collect()
+ }
+ 
+-/// The [`PRESENTATION`] entries `read` finds (a missing or empty file is skipped).
++/// The [`presentation`] entries `read` finds (a missing or empty file is skipped).
+ pub fn presentation_extras(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<ExtraEntry> {
+-    PRESENTATION
+-        .iter()
++    presentation()
+         .filter_map(|(id, path, name)| {
+             let data = read(path).filter(|d| !d.is_empty())?;
+             Some(ExtraEntry {
+@@ -450,6 +487,19 @@ pub fn content_class(param_json: &[u8], has_eboot: bool) -> (u32, u32) {
+     }
+ }
+ 
++/// The container's content flags. A game with [`LOCALIZED`] entries gets `0x0800_0000` too, as
++/// the Publishing Tools package of Uncharted has it (#103).
++/// shortcut: a test; what sets that bit is unknown.
++pub fn content_flags(param_json: &[u8], has_eboot: bool, extras: &[ExtraEntry]) -> u32 {
++    let (content_type, flags) = content_class(param_json, has_eboot);
++    let localized = (extras.iter()).any(|e| LOCALIZED.iter().any(|(id, _, _)| *id == e.id));
++    if content_type == 0x20 && localized {
++        flags | 0x0800_0000
++    } else {
++        flags
++    }
++}
++
+ fn be32_into(buf: &mut [u8], at: usize, value: u32) {
+     buf[at..at + 4].copy_from_slice(&value.to_be_bytes());
+ }
+diff --git a/ps5upload-fpkg/src/pkg_source.rs b/ps5upload-fpkg/src/pkg_source.rs
+index d99ae13047670181f68e8d53212fd91a61434777..fc83232c8dd0d22b0df57675ffd795153b2ef00c 100644
+--- a/ps5upload-fpkg/src/pkg_source.rs
++++ b/ps5upload-fpkg/src/pkg_source.rs
+@@ -429,8 +429,8 @@ fn restorable_container_entries() -> Vec<(u32, &'static str)> {
+         (cnt::ids::ICON0_DDS, "sce_sys/icon0.dds"),
+         (cnt::ids::PARAM_JSON, "sce_sys/param.json"),
+     ];
+-    for (id, path, _) in crate::cnt_write::PRESENTATION {
+-        wanted.push((id, path));
++    for (id, path, _) in crate::cnt_write::presentation() {
++        wanted.push((*id, path));
+     }
+     wanted
+ }
+diff --git a/ps5upload-fpkg/src/sdk_rules.rs b/ps5upload-fpkg/src/sdk_rules.rs
+index 6ce6084c85be2a47fb125b00f83f3f64b77b500a..db3f7d142db16a5154bd5f0e8034fddf288624de 100644
+--- a/ps5upload-fpkg/src/sdk_rules.rs
++++ b/ps5upload-fpkg/src/sdk_rules.rs
+@@ -96,15 +96,6 @@ pub fn excluded(path: &str) -> Option<&'static str> {
+     if parts.len() == 2 && parts[0] == "sce_sys" && GENERATED_SCE_SYS_FILES.contains(&parts[1]) {
+         return Some("generated by packaging; a stale copy");
+     }
+-    // sdk-fpkg fix15 leaves these out of its inputs.
+-    if lower == "sce_sys/about/right.sprx"
+-        || (parts.len() == 2
+-            && parts[0] == "sce_sys"
+-            && (matches!(parts[1], "ext_info.dat" | "pfs-version.dat")
+-                || parts[1].ends_with(".dds")))
+-    {
+-        return Some("left out as sdk-fpkg fix15 does (test)");
+-    }
+     if parts[0] == "sce_sys" && lower.ends_with(".auth_info") {
+         return Some("decryption sidecar from an extraction");
+     }
+@@ -508,10 +499,6 @@ mod tests {
+     fn leftovers_are_excluded_and_game_files_are_kept() {
+         for p in [
+             "sce_sys/param.sfo",
+-            "sce_sys/icon0.dds",
+-            "sce_sys/Pic0.DDS",
+-            "sce_sys/about/right.sprx",
+-            "sce_sys/pfs-version.dat",
+             "sce_sys/playgo-chunk.dat",
+             "sce_sys/lem_notification.dat",
+             "sce_sys/license.dat",
+@@ -532,6 +519,9 @@ mod tests {
+             "eboot.bin",
+             "sce_sys/param.json",
+             "sce_sys/keystone",
++            "sce_sys/icon0.dds",
++            "sce_sys/about/right.sprx",
++            "sce_sys/pfs-version.dat",
+             "sce_sys/nptitle.dat",
+             "sce_sys/trophy2/trophy00.ucp",
+             "fakelib/libSceAgc.sprx",
+diff --git a/ps5upload-fpkg/src/stream.rs b/ps5upload-fpkg/src/stream.rs
+index 3f79c48dab9a2a8de8cd4156eff1bbb21ac9ab0d..7126336da65619ee4e6b0f1570a851fa87865490 100644
+--- a/ps5upload-fpkg/src/stream.rs
++++ b/ps5upload-fpkg/src/stream.rs
+@@ -572,7 +572,11 @@ pub fn write_package(
+         passcode: request.passcode,
+         content_type: cnt_write::content_class(&request.param_json, plan.has_eboot()).0,
+         drm_type: request.drm_type,
+-        content_flags: cnt_write::content_class(&request.param_json, plan.has_eboot()).1,
++        content_flags: cnt_write::content_flags(
++            &request.param_json,
++            plan.has_eboot(),
++            request.extras,
++        ),
+         inner_size,
+     })?;
+     out.seek(SeekFrom::Start(cnt_offset))?;
+diff --git a/ps5upload-fpkg/tests/writer.rs b/ps5upload-fpkg/tests/writer.rs
+index c9c6bec847da5b78aa850e6cab345e8b192994e0..803d32facf68432cfa67d05afde02b9c1203ce23 100644
+--- a/ps5upload-fpkg/tests/writer.rs
++++ b/ps5upload-fpkg/tests/writer.rs
+@@ -694,6 +694,60 @@ fn a_kraken_package_decodes_back_to_its_source() {
+     }
+ }
+ 
++/// Localized icons and scenario images go into the container under Publishing Tools' ids, not into
++/// the image, read back byte for byte, and set the content flag its Uncharted package has (#103).
++#[test]
++fn localized_images_are_container_entries() {
++    let build = |name: &str, images: &[(&str, u32)]| {
++        let src = TempDir::new(&format!("{name}-src"));
++        write_tree(src.path());
++        for (i, (path, _)) in images.iter().enumerate() {
++            std::fs::write(src.path().join(path), noise(i as u64 * 9_000, 5_000 + i)).unwrap();
++        }
++        let out = TempDir::new(&format!("{name}-out"));
++        let request = BuildRequest::production(src.path(), out.path());
++        let report = build::build(&request, &mut |_| {}).unwrap();
++        assert!(report.verify.ok(), "{}", report.verify);
++        let mut pkg = PkgFile::open(&report.path).unwrap();
++        let head = pkg.read_at(0, fih::HEADER_LEN).unwrap();
++        let at = fih::parse(&head).unwrap().cnt_offset;
++        let container = cnt::read(&mut pkg, at).unwrap();
++        let naps = outer_file(&report.path, "naps_pkg_layout.dat");
++        let image = outer_file(&report.path, "pfs_image.dat");
++        let mut mount = Vec::new();
++        for b in ps5upload_fpkg::kraken_image::describe(&naps).unwrap() {
++            mount.resize(b.logical as usize, 0);
++            mount.extend(ps5upload_fpkg::kraken_image::decode_described(&image, &b).unwrap());
++        }
++        let in_image = |name: &str| mount.windows(name.len()).any(|w| w == name.as_bytes());
++        let mut back = ps5upload_fpkg::pkg_source::open(&report.path, DEFAULT_PASSCODE).unwrap();
++        for (i, (path, id)) in images.iter().enumerate() {
++            let data = noise(i as u64 * 9_000, 5_000 + i);
++            assert_eq!(
++                container.payload(container.entry(*id).unwrap()),
++                data,
++                "{path}"
++            );
++            assert!(!in_image(path.rsplit('/').next().unwrap()), "{path}");
++            let read = source::SourceTree::read(&mut back, path).unwrap();
++            assert_eq!(read, data, "{path}");
++        }
++        assert!(in_image("right.sprx"));
++        u32::from_be_bytes(container.bytes[0x78..0x7C].try_into().unwrap())
++    };
++    assert_eq!(build("no-localized", &[]), 0x0202_0000);
++    let images = [
++        ("sce_sys/icon0_00.png", 0x1201),
++        ("sce_sys/icon0_00.dds", 0x1281),
++        ("sce_sys/icon0_20.png", 0x1215),
++        ("sce_sys/icon0_20.dds", 0x1295),
++        ("sce_sys/icon0_30.png", 0x121F),
++        ("sce_sys/playgo-scenario00.png", 0x3010),
++        ("sce_sys/playgo-scenario01.dds", 0x3051),
++    ];
++    assert_eq!(build("localized", &images), 0x0A02_0000);
++}
++
+ /// A dump's own `ampr_emu.index` is left out of the package (ampr-emu-ng builds its own), while
+ /// the executable repair and the param.json rewrite still land.
+ #[test]

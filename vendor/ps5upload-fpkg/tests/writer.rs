@@ -694,6 +694,60 @@ fn a_kraken_package_decodes_back_to_its_source() {
     }
 }
 
+/// Localized icons and scenario images go into the container under Publishing Tools' ids, not into
+/// the image, read back byte for byte, and set the content flag its Uncharted package has (#103).
+#[test]
+fn localized_images_are_container_entries() {
+    let build = |name: &str, images: &[(&str, u32)]| {
+        let src = TempDir::new(&format!("{name}-src"));
+        write_tree(src.path());
+        for (i, (path, _)) in images.iter().enumerate() {
+            std::fs::write(src.path().join(path), noise(i as u64 * 9_000, 5_000 + i)).unwrap();
+        }
+        let out = TempDir::new(&format!("{name}-out"));
+        let request = BuildRequest::production(src.path(), out.path());
+        let report = build::build(&request, &mut |_| {}).unwrap();
+        assert!(report.verify.ok(), "{}", report.verify);
+        let mut pkg = PkgFile::open(&report.path).unwrap();
+        let head = pkg.read_at(0, fih::HEADER_LEN).unwrap();
+        let at = fih::parse(&head).unwrap().cnt_offset;
+        let container = cnt::read(&mut pkg, at).unwrap();
+        let naps = outer_file(&report.path, "naps_pkg_layout.dat");
+        let image = outer_file(&report.path, "pfs_image.dat");
+        let mut mount = Vec::new();
+        for b in ps5upload_fpkg::kraken_image::describe(&naps).unwrap() {
+            mount.resize(b.logical as usize, 0);
+            mount.extend(ps5upload_fpkg::kraken_image::decode_described(&image, &b).unwrap());
+        }
+        let in_image = |name: &str| mount.windows(name.len()).any(|w| w == name.as_bytes());
+        let mut back = ps5upload_fpkg::pkg_source::open(&report.path, DEFAULT_PASSCODE).unwrap();
+        for (i, (path, id)) in images.iter().enumerate() {
+            let data = noise(i as u64 * 9_000, 5_000 + i);
+            assert_eq!(
+                container.payload(container.entry(*id).unwrap()),
+                data,
+                "{path}"
+            );
+            assert!(!in_image(path.rsplit('/').next().unwrap()), "{path}");
+            let read = source::SourceTree::read(&mut back, path).unwrap();
+            assert_eq!(read, data, "{path}");
+        }
+        assert!(in_image("right.sprx"));
+        u32::from_be_bytes(container.bytes[0x78..0x7C].try_into().unwrap())
+    };
+    assert_eq!(build("no-localized", &[]), 0x0202_0000);
+    let images = [
+        ("sce_sys/icon0_00.png", 0x1201),
+        ("sce_sys/icon0_00.dds", 0x1281),
+        ("sce_sys/icon0_20.png", 0x1215),
+        ("sce_sys/icon0_20.dds", 0x1295),
+        ("sce_sys/icon0_30.png", 0x121F),
+        ("sce_sys/playgo-scenario00.png", 0x3010),
+        ("sce_sys/playgo-scenario01.dds", 0x3051),
+    ];
+    assert_eq!(build("localized", &images), 0x0A02_0000);
+}
+
 /// A dump's own `ampr_emu.index` is left out of the package (ampr-emu-ng builds its own), while
 /// the executable repair and the param.json rewrite still land.
 #[test]

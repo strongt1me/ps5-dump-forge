@@ -67,6 +67,44 @@ pub const PRESENTATION: [(u32, &str, &str); 10] = [
     (ids::PIC2_DDS, "sce_sys/pic2.dds", "pic2.dds"),
 ];
 
+/// `icon0_NN` for languages 0 to 30 and `playgo-scenarioNN` for scenarios 0 to 15, `.png` and `.dds`.
+macro_rules! localized {
+    ($($n:literal $lang:literal),*; $($m:literal $scenario:literal),*) => {
+        &[
+            $(
+                (0x1201 + $n, concat!("sce_sys/icon0_", $lang, ".png"), concat!("icon0_", $lang, ".png")),
+                (0x1281 + $n, concat!("sce_sys/icon0_", $lang, ".dds"), concat!("icon0_", $lang, ".dds")),
+            )*
+            $(
+                (
+                    0x3010 + $m,
+                    concat!("sce_sys/playgo-scenario", $scenario, ".png"),
+                    concat!("playgo-scenario", $scenario, ".png"),
+                ),
+                (
+                    0x3050 + $m,
+                    concat!("sce_sys/playgo-scenario", $scenario, ".dds"),
+                    concat!("playgo-scenario", $scenario, ".dds"),
+                ),
+            )*
+        ]
+    };
+}
+
+/// The localized icons and the scenario images, container only like [`CONTAINER_ONLY`]. The ids
+/// are those of a Publishing Tools 2.79 package of Uncharted (13 icons and 2 scenarios, matched by
+/// size, #103); the names are the source's.
+/// shortcut: whether the "system" digest covers them is unknown, so it doesn't here.
+pub const LOCALIZED: &[(u32, &str, &str)] = localized!(
+    0 "00", 1 "01", 2 "02", 3 "03", 4 "04", 5 "05", 6 "06", 7 "07", 8 "08", 9 "09", 10 "10", 11 "11", 12 "12", 13 "13", 14 "14", 15 "15", 16 "16", 17 "17", 18 "18", 19 "19", 20 "20", 21 "21", 22 "22", 23 "23", 24 "24", 25 "25", 26 "26", 27 "27", 28 "28", 29 "29", 30 "30";
+    0 "00", 1 "01", 2 "02", 3 "03", 4 "04", 5 "05", 6 "06", 7 "07", 8 "08", 9 "09", 10 "10", 11 "11", 12 "12", 13 "13", 14 "14", 15 "15"
+);
+
+/// Every unprotected file the container carries beside the icons and `param.json`.
+pub fn presentation() -> impl Iterator<Item = &'static (u32, &'static str, &'static str)> {
+    PRESENTATION.iter().chain(LOCALIZED)
+}
+
 /// Artwork and sound the image need not carry once the container does: the installer
 /// extracts the container's copies to `/user/appmeta/<title>/`, which is where the system
 /// reads them, and a Publishing Tools image leaves them out. `param.json`, the trophy and
@@ -345,10 +383,9 @@ pub fn protected_extras(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<Ex
         .collect()
 }
 
-/// The [`PRESENTATION`] entries `read` finds (a missing or empty file is skipped).
+/// The [`presentation`] entries `read` finds (a missing or empty file is skipped).
 pub fn presentation_extras(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<ExtraEntry> {
-    PRESENTATION
-        .iter()
+    presentation()
         .filter_map(|(id, path, name)| {
             let data = read(path).filter(|d| !d.is_empty())?;
             Some(ExtraEntry {
@@ -447,6 +484,19 @@ pub fn content_class(param_json: &[u8], has_eboot: bool) -> (u32, u32) {
         (0x20, 0x0202_0000)
     } else {
         (0x26, 0x0602_0000)
+    }
+}
+
+/// The container's content flags. A game with [`LOCALIZED`] entries gets `0x0800_0000` too, as
+/// the Publishing Tools package of Uncharted has it (#103).
+/// shortcut: a test; what sets that bit is unknown.
+pub fn content_flags(param_json: &[u8], has_eboot: bool, extras: &[ExtraEntry]) -> u32 {
+    let (content_type, flags) = content_class(param_json, has_eboot);
+    let localized = (extras.iter()).any(|e| LOCALIZED.iter().any(|(id, _, _)| *id == e.id));
+    if content_type == 0x20 && localized {
+        flags | 0x0800_0000
+    } else {
+        flags
     }
 }
 

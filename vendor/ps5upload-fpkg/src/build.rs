@@ -656,7 +656,7 @@ fn read_whole(path: &str) -> bool {
     path == PARAM_JSON
         || path == "sce_sys/icon0.png"
         || path == "sce_sys/icon0.dds"
-        || cnt_write::PRESENTATION.iter().any(|(_, p, _)| *p == path)
+        || cnt_write::presentation().any(|(_, p, _)| *p == path)
         || cnt_write::PROTECTED.iter().any(|(_, p, _, _)| *p == path)
 }
 
@@ -1254,8 +1254,7 @@ fn prepare_with(
         ));
     }
     // What the container now carries, the image leaves out (see `CONTAINER_ONLY`).
-    let mut carried: std::collections::HashSet<&str> = cnt_write::PRESENTATION
-        .iter()
+    let mut carried: std::collections::HashSet<&str> = cnt_write::presentation()
         .filter(|(id, _, _)| extras.iter().any(|e| e.id == *id))
         .map(|(_, path, _)| *path)
         .collect();
@@ -1266,7 +1265,9 @@ fn prepare_with(
         carried.insert("sce_sys/icon0.dds");
     }
     let container_only_file = |f: &SourceFile| {
-        cnt_write::CONTAINER_ONLY.contains(&f.path.as_str()) && carried.contains(f.path.as_str())
+        carried.contains(f.path.as_str())
+            && (cnt_write::CONTAINER_ONLY.contains(&f.path.as_str())
+                || cnt_write::LOCALIZED.iter().any(|(_, p, _)| *p == f.path))
     };
     let container_only: Vec<ManifestEntry> = files
         .iter()
@@ -1886,7 +1887,11 @@ fn write_mode(
                 passcode: &request.passcode,
                 content_type: cnt_write::content_class(param_json, plan.has_eboot()).0,
                 drm_type: drm_type(request),
-                content_flags: cnt_write::content_class(param_json, plan.has_eboot()).1,
+                content_flags: cnt_write::content_flags(
+                    param_json,
+                    plan.has_eboot(),
+                    &prepared.extras,
+                ),
                 inner_size,
             })?;
 

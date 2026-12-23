@@ -572,7 +572,11 @@ pub fn write_package(
         passcode: request.passcode,
         content_type: cnt_write::content_class(&request.param_json, plan.has_eboot()).0,
         drm_type: request.drm_type,
-        content_flags: cnt_write::content_class(&request.param_json, plan.has_eboot()).1,
+        content_flags: cnt_write::content_flags(
+            &request.param_json,
+            plan.has_eboot(),
+            request.extras,
+        ),
         inner_size,
     })?;
     out.seek(SeekFrom::Start(cnt_offset))?;
